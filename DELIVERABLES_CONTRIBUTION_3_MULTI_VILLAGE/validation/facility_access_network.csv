@@ -1,2 +1,5 @@
 window,households,road_gap_households,routed_gap_households,verified_facilities,proposed_len_houses_m,proposed_len_facilities_m,proposed_len_on_existing_road_m,proposed_on_existing_road_pct,existing_road_km_unchanged,served_before,access_before,access_before_pct,served_after,access_after,access_after_pct,newly_connected_with_access,mean_access_before_m,mean_access_after_m,median_access_before_m,median_access_after_m,mean_access_already_served_after_m,mean_access_newly_connected_after_m,optimistic_gap_before_mean_m,optimistic_gap_count
 damarakunta,95,27,27,2,1421.6,102.5,14.0,0.96,3.461,68,67,70.5,95,92,96.8,25,282.0,251.1,282.9,263.7,277.6,180.0,202.1,25
+adilabad,5480,613,607,132,29513.3,2243.1,591.4,1.9,509.862,4867,4094,74.7,5474,4612,84.2,515,480.3,502.4,344.1,355.2,479.6,684.5,689.9,511
+aswaraopeta,1242,678,632,32,30110.4,2042.7,211.9,0.68,28.603,564,550,44.3,1196,1166,93.9,616,239.2,249.1,196.2,210.6,227.1,268.7,345.8,661
+alampur,397,59,58,9,2972.6,361.2,48.2,1.52,25.272,338,315,79.3,396,368,92.7,53,550.2,526.5,446.5,413.2,548.8,393.8,427.4,54
