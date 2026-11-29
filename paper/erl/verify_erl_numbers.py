@@ -140,7 +140,7 @@ fp, fn = cm.sum(0) - tp, cm.sum(1) - tp
 iou, prec, rec = tp / (tp + fp + fn), tp / (tp + fp), tp / (tp + fn)
 f1 = 2 * prec * rec / (prec + rec)
 for lab, v, src in (("mIoU", iou.mean(), "53.8"), ("mDice", f1.mean(), "68.9"), ("pixel acc", tp.sum() / cm.sum(), "71.3"), ("macro prec", prec.mean(), "72.4"),
-                    ("macro rec", rec.mean(), "66.9"), ("bld IoU", iou[0], "54.0"), ("bld prec", prec[0], "62.1"), ("bld rec", rec[0], "80.6"), ("bld Dice", f1[0], "70.1")):
+                    ("macro rec", rec.mean(), "66.9"), ("bld IoU", iou[1], "66.8"), ("bld prec", prec[1], "78.8"), ("bld rec", rec[1], "81.4"), ("bld Dice", f1[1], "80.1")):
     need(f"LoveDA {lab}", "confusion matrix (copied from the training notebook, recorded)", f"{rd(100 * v,1)}", "VERIFIED" if f"{rd(100 * v,1)}" == src else "FAIL")
 
 ag = pd.read_csv(S / "04_VALIDATION/DETECTION_AND_FACILITY_VERIFICATION/building_agreement_summary.csv").set_index("group")

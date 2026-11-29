@@ -212,11 +212,11 @@ P("Four baselines are compared: straight lines, independent least-cost routes, a
 # =====================================================================  V. RESULTS
 H1("Experiments and Results")
 H2("Detection")
-P("On the 1,669-image LoveDA validation split (560 px, seven scored classes) the epoch-4 checkpoint reached 53.8% mIoU, 68.9% Dice and 71.3% pixel accuracy (recomputed from the saved confusion matrix), with 72.4% macro precision and 66.9% macro recall; for the Building class IoU is 54.0%, precision 62.1% and recall 80.6% (Table II). These are source-domain figures, not accuracy on Damarakunta. Against Google Open Buildings v3 as a proxy (not ground truth), 118 of the 165 in-boundary candidates agree (71.5%).")
+P("On the 1,669-image LoveDA validation split (560 px, seven scored classes) the epoch-4 checkpoint reached 53.8% mIoU, 68.9% Dice and 71.3% pixel accuracy (recomputed from the saved confusion matrix), with 72.4% macro precision and 66.9% macro recall; for the Building class IoU is 66.8%, precision 78.8% and recall 81.4% (Table II). These are source-domain figures, not accuracy on Damarakunta. Against Google Open Buildings v3 as a proxy (not ground truth), 118 of the 165 in-boundary candidates agree (71.5%).")
 TABLE("Detection evaluation (LoveDA validation, %; and proxy agreement)",
       ["", "mIoU", "Dice", "Pix. acc.", "Prec.", "Rec."],
       [["StrongDINOv2Seg", "53.8", "68.9", "71.3", "72.4", "66.9"],
-       ["  Building class", "54.0", "70.1", "—", "62.1", "80.6"],
+       ["  Building class", "66.8", "80.1", "—", "78.8", "81.4"],
        ["Damarakunta candidates vs. Open Buildings v3", "", "", "", "", ""],
        ["Class", "n", "Agree", "Disagree", "Agr. %", ""],
        ["All", "165", "118", "47", "71.5", ""],

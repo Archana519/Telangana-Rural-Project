@@ -1,5 +1,6 @@
 {
-  "_status": "Model-level validation of the StrongDINOv2Seg checkpoint on the LoveDA validation split (source domain). It is NOT accuracy on any of the four study areas; the same checkpoint is used for all of them. Values as reported in paper_eris/main.tex (table 'seg') and paper_ieee/build_ieee_docx.py, recomputed there from the saved confusion matrix.",
+  "_status": "Model-level validation of the StrongDINOv2Seg checkpoint on the LoveDA validation split (source domain). It is NOT accuracy on any of the four study areas; the same checkpoint is used for all of them. Recomputed from paper/erl/supplementary/loveda_epoch4_confusion_matrix.csv. CORRECTION: earlier versions of this file (and of the manuscript tables) listed the Background row of that matrix (index 0) as 'building_class' (IoU 54.0, Dice 70.1, precision 62.1, recall 80.6); the Building class is index 1.",
+  "class_order": "rows and columns of loveda_epoch4_confusion_matrix.csv = LoveDA ids 1-7: Background, Building, Road, Water, Barren, Forest, Agriculture (src/modeling/strongdinov2seg_training_updated.py: cm = cm_all[1:, 1:], CLASS_NAMES[1:])",
   "checkpoint": "epoch-4 best_model.pth",
   "checkpoint_sha256": "2e7c4646dc77ceb2a357f44f11cb3f7ff84e636871d70ba4c31e194e5ec00cf3",
   "validation_images": 1669,
@@ -11,6 +12,7 @@
   "dice_mean_pct": 68.9,
   "f1_note": "per-class F1 equals per-class Dice (2TP/(2TP+FP+FN)), so the macro F1 reported here is the mean Dice",
   "miou_pct": 53.8,
-  "building_class": {"iou_pct": 54.0, "dice_pct": 70.1, "precision_pct": 62.1, "recall_pct": 80.6},
+  "building_class": {"iou_pct": 66.8, "dice_pct": 80.1, "precision_pct": 78.8, "recall_pct": 81.4},
+  "per_class": {"Background": {"iou_pct": 54.00, "dice_pct": 70.13, "precision_pct": 62.09, "recall_pct": 80.57}, "Building": {"iou_pct": 66.77, "dice_pct": 80.08, "precision_pct": 78.77, "recall_pct": 81.43}, "Road": {"iou_pct": 56.44, "dice_pct": 72.15, "precision_pct": 82.46, "recall_pct": 64.14}, "Water": {"iou_pct": 71.91, "dice_pct": 83.66, "precision_pct": 84.65, "recall_pct": 82.69}, "Barren": {"iou_pct": 30.13, "dice_pct": 46.31, "precision_pct": 49.47, "recall_pct": 43.52}, "Forest": {"iou_pct": 39.86, "dice_pct": 57.00, "precision_pct": 61.51, "recall_pct": 53.11}, "Agriculture": {"iou_pct": 57.50, "dice_pct": 73.02, "precision_pct": 87.58, "recall_pct": 62.61}},
   "code": "src/modeling/strongdinov2seg_training_updated.py (compute metrics: accuracy_score, macro precision / recall / f1 over classes 1..6 plus per-class IoU and Dice from the confusion matrix)"
 }

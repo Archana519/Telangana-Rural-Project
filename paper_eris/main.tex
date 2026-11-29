@@ -270,7 +270,7 @@ Four baselines are compared: straight lines, independent least-cost routes, a le
 
 \section{Results: Damarakunta}\label{sec:damar}
 \subsection{Detection}
-On the 1{,}669-image LoveDA validation split (560~px, seven scored classes) the epoch-4 checkpoint reached 53.8\% mIoU, 68.9\% Dice and 71.3\% pixel accuracy, with 72.4\% macro precision and 66.9\% macro recall; for the Building class IoU is 54.0\%, precision 62.1\% and recall 80.6\% (table~\ref{tab:seg}). These are source-domain figures, not accuracy on Damarakunta. Against Google Open Buildings v3 as a proxy (not ground truth), 118 of the 165 in-boundary candidates agree (71.5\%).
+On the 1{,}669-image LoveDA validation split (560~px, seven scored classes) the epoch-4 checkpoint reached 53.8\% mIoU, 68.9\% Dice and 71.3\% pixel accuracy, with 72.4\% macro precision and 66.9\% macro recall; for the Building class IoU is 66.8\%, precision 78.8\% and recall 81.4\% (table~\ref{tab:seg}). These are source-domain figures, not accuracy on Damarakunta. Against Google Open Buildings v3 as a proxy (not ground truth), 118 of the 165 in-boundary candidates agree (71.5\%).
 
 \begin{table}[t]
 \caption{Detection evaluation. Top: LoveDA validation (source domain); precision and recall are macro-averages over the seven scored classes. Bottom: agreement of the 165 Damarakunta candidates with Open Buildings v3 (a proxy, not accuracy).}
@@ -283,7 +283,7 @@ On the 1{,}669-image LoveDA validation split (560~px, seven scored classes) the 
  & mIoU & Dice & Pixel acc. & Precision & Recall\\
 \midrule
 StrongDINOv2Seg & 53.8 & 68.9 & 71.3 & 72.4 & 66.9\\
-\quad Building class & 54.0 & 70.1 & --- & 62.1 & 80.6\\
+\quad Building class & 66.8 & 80.1 & --- & 78.8 & 81.4\\
 \midrule
 \multicolumn{6}{@{}l}{\textit{Damarakunta candidates vs.\ Open Buildings v3}}\\
 Class & Candidates & Agree & Disagree & \multicolumn{2}{c}{Agreement (\%)}\\
