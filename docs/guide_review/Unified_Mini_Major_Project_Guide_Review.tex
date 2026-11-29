@@ -1,0 +1,583 @@
+% Unified Mini + Major Project technical review for the M.Tech guide.
+% Numbers come from build_figures.py (generated tables, macros.tex) and from the two repositories; nothing is typed from memory.
+\documentclass[10.5pt,a4paper]{article}
+\usepackage[top=2.2cm,bottom=2.2cm,left=2.1cm,right=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,array,tabularx,longtable}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{seqsplit}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,backgrounds}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{fancyhdr}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+\usepackage{url}
+\urlstyle{tt}
+\setlist{nosep,leftmargin=1.3em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt plus 1pt}
+\setlength{\emergencystretch}{2em}\hfuzz=7pt
+\renewcommand{\arraystretch}{1.12}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Unified Mini--Major Project: guide-review document}
+\fancyhead[R]{\small P.\ Archana, CBIT}
+\fancyfoot[C]{\small\thepage}
+\input{macros}
+\let\origus\_\renewcommand{\_}{\origus\discretionary{}{}{}}
+\newcommand{\f}[1]{\path{#1}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\dinoseg}{StrongDINOv2Seg}
+\definecolor{warnbg}{HTML}{FFF4E5}
+\definecolor{okbg}{HTML}{EAF3EA}
+\definecolor{cardbg}{HTML}{F2F5FA}
+\newcommand{\warnbox}[1]{\par\noindent\colorbox{warnbg}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small #1}}\par\smallskip}
+\newcommand{\okbox}[1]{\par\noindent\colorbox{okbg}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small #1}}\par\smallskip}
+% implementation card: the four items required for every topic
+\newenvironment{card}[1]{\par\medskip\noindent\textbf{#1}\par\smallskip\noindent\begin{tabular}{@{}>{\raggedright\arraybackslash\bfseries}p{2.6cm}@{\hspace{6pt}}>{\raggedright\arraybackslash}p{\dimexpr\linewidth-2.6cm-6pt\relax}@{}}\toprule}{\bottomrule\end{tabular}\par\medskip}
+\newcommand{\cardrow}[2]{#1 & #2\\\midrule}
+
+\begin{document}
+\begin{titlepage}
+\centering
+{\Large\bfseries Unified End-to-End Technical Review\par}
+\vspace{4pt}
+{\large From satellite-image segmentation (Mini Project) to shared rural road networks in four Telangana villages (Major Project)\par}
+\vspace{18pt}
+{\large Pendyala Archana\par}
+\small M.Tech, Department of Information Technology, Chaitanya Bharathi Institute of Technology (A), Hyderabad\\
+Guide: Dr.\ Kolikipogu Ramakrishna\par
+\vspace{14pt}
+\begin{minipage}{0.92\linewidth}\small
+\textbf{Sources inspected.} \textbf{Mini Project:} repository \texttt{Archana519/smart\_village\_infrastructure}, which contains one file, the Colab notebook \f{final_MPS_project.ipynb} (23 code cells, 71{,}570 characters of source). \textbf{Major Project:} repository \texttt{Archana519/Telangana-Rural-Project}, branch \texttt{main} (src/, scripts/, configs/, result tables, manuscripts).
+Every function name, hyper-parameter, dataset source and equation below was read from those files; the numerical tables are generated from the repositories' CSV files and notebook outputs by \f{docs/guide_review/build_figures.py}.
+\end{minipage}
+\vfill
+\begin{minipage}{0.92\linewidth}
+\tableofcontents
+\end{minipage}
+\end{titlepage}
+
+%=====================================================================================================
+\section{Read this first: seven points to settle before the review}\label{sec:first}
+These points come from comparing the code with what the review brief assumes. Each one is a place where a question from the guide could expose a mismatch.
+
+\warnbox{\textbf{1. The per-class LoveDA table is shifted by one class (action needed).} The training code evaluates the confusion matrix over LoveDA ids 1--7, so rows are \emph{Background, Building, Road, Water, Barren, Forest, Agriculture} (\f{src/modeling/strongdinov2seg_training_updated.py}, \texttt{validate()}: \texttt{cm = cm\_all[1:, 1:]}; \texttt{print\_metrics} labels rows with \texttt{CLASS\_NAMES[1:]}). The repository's own file \f{paper/erl/supplementary/loveda_epoch4_confusion_matrix.csv} uses this order. The notebook (cell~22) relabels the same matrix as \emph{Building, Road, Water, Barren, Forest, Agriculture, Other}, and that shifted labelling was copied into \f{inputs/segmentation_validation_loveda.json} and the manuscripts. Recomputing from the matrix gives, for the \textbf{Building} class, IoU \BldIoU\,\%, Dice \BldDice\,\%, precision \BldP\,\% and recall \BldR\,\%. The figures currently quoted as ``Building'' (IoU 54.0, Dice 70.1, precision 62.1, recall 80.6) are the \textbf{Background} row (\BgIoU, \BgDice, \BgP, \BgR). The overall mIoU 53.80\,\%, mDice 68.91\,\% and pixel accuracy \PixAcc\,\% are unaffected. This document uses the corrected values (Table~\ref{tab:perclass}); the manuscripts and the JSON should be corrected before submission.}
+
+\warnbox{\textbf{2. A\* exists only in the Mini Project.} The notebook's \texttt{InfrastructurePlanner.\_astar} is a genuine A\* (Euclidean heuristic). The Major Project's planner \f{scripts/plan_network_v2.py} uses Dijkstra (\texttt{Grid.search}, priority queue on $g$ only, i.e.\ $h\equiv0$) inside a two-stage generate-and-select, Steiner-forest-style heuristic. Section~\ref{sec:t8} explains how the two relate.}
+
+\warnbox{\textbf{3. Skeletonization and polygon-to-graph conversion are Mini-Project methods.} The Major Project does not skeletonize roads; existing roads come as vectors (Overture / OSM), are rasterised to \emph{goal cells} on the routing grid, and the graph is the 8-connected cost grid. The Major Project's medial-axis-like step is the distance transform used to split touching roofs (Section~\ref{sec:t5}).}
+
+\warnbox{\textbf{4. No Sentinel imagery, OSMnx, Focal loss or DS-UNet.} Sentinel-2 was considered and rejected as a building-segmentation input (\f{docs/DECISIONS.md}, row~5). OSMnx is an optional hook (\f{src/routing/data_hooks.py}) that the pipeline never calls; roads come from Overture Maps and OSM facilities from Overpass. The loss is CE + Dice + boundary-weighted CE. DS-UNet was removed from the project (commit ``Remove DS-UNet; focus on StrongDINOv2Seg''); U-Net, DeepLabv3+ and UNetFormer appear only as \emph{published} LoveDA numbers in the manuscript, not as models run in either repository.}
+
+\warnbox{\textbf{5. The Mini Project measures in pixels, on single un-georeferenced images.} Its planning results (Table~\ref{tab:minimg}) are pixel counts on ten LoveDA test images, with no ground truth for connectivity; the Major Project works in metres in EPSG:32644.}
+
+\warnbox{\textbf{6. There is no field ground truth in the Major Project.} \f{src/validation/verify_detections.py} states it explicitly (``there is NO building ground truth in this project''). Verification is agreement between independent open datasets, geometric checks on the routes, and software tests (Section~\ref{sec:t9}).}
+
+\warnbox{\textbf{7. Two different Damarakunta results exist.} \f{FINAL_PROJECT_OUTPUTS/01_DAMARAKUNTA_RURAL} and the Phase-1 report hold the earlier TGRAC-based run (163 houses and 5 facilities; 5{,}069 m shared against 6{,}753 m independent, 24.9\,\%). The four-village study uses the open-data-only Damarakunta window (27 road-gap targets, 2 facilities, Stage A 1.61\,km, Stage B 1.31\,km). Quote them separately.}
+
+%=====================================================================================================
+\section{The two repositories and the unified pipeline}\label{sec:flow}
+\subsection{What is in each repository}
+\begin{tabularx}{\linewidth}{@{}p{4.2cm}X@{}}
+\toprule
+\textbf{Repository} & \textbf{Content and role}\\\midrule
+\texttt{smart\_village\_infrastructure} (Mini Project) & One Google Colab notebook, \f{final_MPS_project.ipynb}: loads the trained \dinoseg{} checkpoint from Google Drive, segments one satellite image, then runs an 11-stage \texttt{InfrastructurePlanner} (building detection, road skeleton and graph, connectivity, KD-tree, cost map, A\*, merge, metrics). Cells 15--22 hold dashboards, a connectivity-radius sensitivity study, a ten-image evaluation and the epoch-4 confusion matrix.\\
+\texttt{Telangana-Rural-Project} (Major Project) & The georeferenced, multi-village pipeline: \f{src/modeling} (model and training code), \f{scripts} (tiled inference, footprint extraction, facility audit, planner), \f{src/multivillage} (open-data acquisition, cost surface, clearance routing, four-window runs), \f{src/validation}, \f{configs}, result folders and manuscripts.\\\bottomrule
+\end{tabularx}
+
+\subsection{One pipeline}
+Figure~\ref{fig:flow} merges the two projects. The Mini Project supplies the trained segmentation model and the \emph{concepts} that the Major Project generalises: building/road extraction $\rightarrow$ connectivity test $\rightarrow$ cost map $\rightarrow$ least-cost path. The Major Project then (i) replaces single un-georeferenced images by georeferenced 0.6\,m mosaics and open GIS layers, (ii) replaces the class-index cost map by a land-cover and slope cost surface with a hard building clearance, (iii) replaces independent A\* paths by a shared-network planner, and (iv) runs and cross-checks the whole chain in four settlements.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\scriptsize,
+  blk/.style={draw=black!70,rounded corners=2pt,align=center,minimum height=0.95cm,text width=2.35cm,inner sep=2pt},
+  mini/.style={blk,fill=blue!8},maj/.style={blk,fill=green!8},both/.style={blk,fill=orange!12},
+  arr/.style={-{Stealth[length=1.8mm]},thick,black!75}]
+\node[font=\bfseries\small,anchor=west] at (-0.2,2.5) {MINI PROJECT (Colab notebook, pixels)};
+\node[mini] (m1) at (1.3,1.2) {LoveDA Train/Val\\(Rural + Urban)};
+\node[both] (m2) at (4.1,1.2) {\dinoseg{} training\\10 epochs, best = epoch 4};
+\node[mini] (m3) at (6.9,1.2) {Single image\\resize 560, argmax};
+\node[mini] (m4) at (9.7,1.2) {Planner stages 1--11\\skeleton graph, A\*};
+\node[mini] (m5) at (12.5,1.2) {10 LoveDA test\\images, pooled metrics};
+\draw[arr](m1)--(m2);\draw[arr](m2)--(m3);\draw[arr](m3)--(m4);\draw[arr](m4)--(m5);
+\node[font=\bfseries\small,anchor=west] at (-0.2,-0.55) {MAJOR PROJECT (georeferenced, metres, EPSG:32644)};
+\node[maj] (a1) at (1.3,-1.9) {Open data\\Esri 0.6\,m, WorldCover, GLO-30, Overture, OSM};
+\node[maj] (a2) at (4.1,-1.9) {Tiled inference\\560\,/\,420\,/\,70 (frozen checkpoint)};
+\node[maj] (a3) at (6.9,-1.9) {Footprints\\distance transform, neck rule};
+\node[maj] (a4) at (9.7,-1.9) {Facility audit +\\road-gap targets};
+\node[maj] (a5) at (12.5,-1.9) {Cost surface\\5\,m grid, 3.6\,m clearance};
+\node[maj] (b1) at (12.5,-3.7) {Stage A\\independent Dijkstra, $K{=}3$};
+\node[maj] (b2) at (9.7,-3.7) {Stage B\\shared network, greedy $\omega/\Delta L$};
+\node[maj] (b3) at (6.9,-3.7) {Metrics + cost\\length $\times$ Rs 75 lakh/km};
+\node[maj] (b4) at (4.1,-3.7) {Cross-checks\\footprints, baselines, sweeps};
+\node[maj] (b5) at (1.3,-3.7) {Four villages\\Damarakunta, Adilabad, Aswaraopeta, Alampur};
+\draw[arr](a1)--(a2);\draw[arr](a2)--(a3);\draw[arr](a3)--(a4);\draw[arr](a4)--(a5);\draw[arr](a5)--(b1);
+\draw[arr](b1)--(b2);\draw[arr](b2)--(b3);\draw[arr](b3)--(b4);\draw[arr](b4)--(b5);
+\draw[arr,dashed,orange!70!black](m2.south)--++(0,-0.45)-|node[pos=0.25,above,text=orange!50!black]{same checkpoint}(a2.north);
+\draw[arr,dashed,blue!60!black](m4.south)--++(0,-0.6)-|node[pos=0.2,above,text=blue!50!black]{cost-map and shortest-path idea}(a5.north);
+\end{tikzpicture}
+\caption{Unified pipeline. Solid arrows are data flow; dashed arrows are what the Major Project inherits from the Mini Project (the trained checkpoint, and the cost-map plus least-cost-path concept).}\label{fig:flow}
+\end{figure}
+
+\subsection{Code-to-concept map}
+\begin{longtable}{@{}p{5.2cm}p{1.6cm}p{\dimexpr\linewidth-6.8cm-6\tabcolsep\relax}@{}}
+\toprule\textbf{File / function} & \textbf{Project} & \textbf{Concept}\\\midrule\endhead
+\f{final_MPS_project.ipynb} cells 5--7 & Mini & \dinoseg{} classes, checkpoint loading, \texttt{predict\_single}\\
+cell 8 \texttt{InfrastructurePlanner.\_s1\_buildings \ldots\_s11\_metrics} & Mini & Eleven planner stages (Section~\ref{sec:t6}--\ref{sec:t8})\\
+cell 11 / 18 / 21 & Mini & Radius sensitivity, ten-image evaluation, pooled summary\\
+\f{src/modeling/strongdinov2seg_model.py} & Major & Model classes (verbatim copy of the training export)\\
+\f{src/modeling/strongdinov2seg_training_updated.py} & Major & LoveDA training, losses, metrics, optimiser\\
+\f{scripts/export_esri_damarakunta_full.py}, \f{run_village_end_to_end.py} & Major & Esri World Imagery tile export (1800\,m, 3000\,px) and mosaic\\
+\f{scripts/run_tiled_inference.py} & Major & Tiled inference, core-crop stitching, georeferenced outputs\\
+\f{scripts/extract_buildings_v8.py} & Major & Footprint extraction (\texttt{hmax\_markers}, \texttt{flood}, \texttt{necks}, \texttt{split\_component})\\
+\f{scripts/audit_facilities.py} & Major & Four-pass facility audit (harvest, clean, snap, write)\\
+\f{src/multivillage/run.py} & Major & \texttt{classify}, \texttt{split\_targets} (road-gap targets), jobs\\
+\f{src/multivillage/prepare.py}, \f{src/routing/layers.py} & Major & \texttt{slope\_sobel}, \texttt{cost\_from\_layers} (cost surface)\\
+\f{src/multivillage/clearance.py} & Major & \texttt{ClearWorld}, \texttt{entrance}, \texttt{plan\_clear}, \texttt{verify}\\
+\f{scripts/plan_network_v2.py} & Major & \texttt{Grid.search} (Dijkstra), \texttt{gen\_alternatives}, \texttt{plan} (Stage A/B)\\
+\f{src/multivillage/grid_graph.py}, \f{scripts/steiner_baseline.py} & Major & Explicit graph, Kou Steiner tree, Euclidean MST\\
+\f{scripts/accessibility_metrics.py}, \f{footprint_crossval.py}, \f{aggregate_sweeps.py} & Major & Accessibility, cross-source agreement, omission and penalty sweeps\\
+\bottomrule
+\end{longtable}
+
+%=====================================================================================================
+\section{Topic 1 --- Complete workflow}\label{sec:t1}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{Mini: \f{final_MPS_project.ipynb}. Major: \f{scripts/run_village_end_to_end.py} (stages \texttt{check, open, esri, mosaic, infer, extract, route, report}), \f{src/multivillage/run.py} (steps \texttt{acquire, prepare, extract, route, report}), \f{scripts/run_full_demo.py}.}
+\cardrow{Libraries}{PyTorch, Hugging Face \texttt{transformers}, OpenCV, scikit-image (Mini), NetworkX (Mini; Major baselines), SciPy, NumPy, rasterio, GeoPandas, Shapely, pyproj, pyarrow, requests, pandas, matplotlib (versions: Section~\ref{sec:repro}).}
+\cardrow{Methods}{Semantic segmentation $\rightarrow$ connected-component and distance-transform vectorisation $\rightarrow$ road-gap diagnosis $\rightarrow$ cost surface $\rightarrow$ Dijkstra / A\* $\rightarrow$ shared-network consolidation.}
+\cardrow{Mathematics}{Appendix~\ref{app:math}, equations (A1)--(H8).}
+\end{card}
+
+\subsection{Mini Project, step by step (notebook order)}
+\begin{enumerate}
+\item \textbf{Cell 0--1:} \texttt{pip install -q transformers scikit-image networkx opencv-python-headless}; imports (\texttt{torch, cv2, heapq, networkx, scipy.spatial.KDTree, skimage.morphology.skeletonize, transformers.AutoModel}).
+\item \textbf{Cells 2--4:} upload one image (\texttt{files.upload()}); mount Google Drive and point to \texttt{checkpoints/best\_model.pth}; config \texttt{IMAGE\_SIZE = 560}, \texttt{NUM\_CLASSES = 8}.
+\item \textbf{Cells 5--6:} define \texttt{ResidualConvBlock, ASPP, FPNFuse, StrongDINOv2Seg}; load the checkpoint with \texttt{strict=False}. The notebook prints \texttt{Epoch: 4, mIoU: 0.5380, mDice: 0.6891, Missing Keys: []}; the three auxiliary heads \texttt{aux1--aux3} appear as ``unexpected'' because they are training-only.
+\item \textbf{Cell 7:} \texttt{predict\_single}: BGR$\rightarrow$RGB, resize to $560\times560$, divide by 255, forward pass, \texttt{argmax} over the 8 logits.
+\item \textbf{Cell 8:} \texttt{InfrastructurePlanner(original, pred, min\_building\_area=20, road\_kernel\_size=3, connectivity\_radius=5).run()}, with eleven stages: (1) buildings by 8-connected components, area $\ge 20$ px; (2) road mask, morphological closing then opening with a $3\times3$ rectangle; (3) \texttt{skeletonize}; (4) skeleton pixel graph with NetworkX; (5) connectivity by dilating the road mask with an elliptical element of radius $r$; (6) KD-tree nearest skeleton pixel for each isolated building; (7) class-indexed cost map; (8) A\* from the building centroid to that pixel, with a Bresenham straight-line fallback; (9) merge the paths (dilation $2\times2$); (10) figures; (11) metrics.
+\item \textbf{Cells 11, 17--21:} sensitivity to $r\in\{3,5,8,10\}$; ten-image evaluation on LoveDA \emph{Test/Rural} images 4211--4220; pooled summary.
+\end{enumerate}
+
+\subsection{Major Project, step by step}
+\begin{enumerate}
+\item \textbf{Acquire} (no API keys): Esri World Imagery tiles for the study polygon (0.6\,m, EPSG:32644), ESA WorldCover v200 (10\,m), Copernicus GLO-30 (30\,m), Overture Maps release 2026-10-21.0 (roads, places, footprints), OSM / Wikidata / Wikipedia (facilities); cache everything locally (\f{data/villages/<id>/}).
+\item \textbf{Segment:} tiled \dinoseg{} inference (tile 560, stride 420, margin 70) $\rightarrow$ \texttt{pred\_classes\_full.tif} and \texttt{building\_prob\_full.tif}.
+\item \textbf{Vectorise:} \f{scripts/extract_buildings_v8.py} $\rightarrow$ building footprints with quality classes.
+\item \textbf{Audit facilities:} \f{scripts/audit_facilities.py} $\rightarrow$ verified school / college / hospital / government-office / anganwadi table, snapped to roofs.
+\item \textbf{Diagnose the road gap:} houses farther than 30\,m from an existing road become routing targets.
+\item \textbf{Build the cost surface:} WorldCover + slope on 10\,m, refined to 5\,m with a 3.6\,m hard building clearance.
+\item \textbf{Route:} Stage A (independent Dijkstra, $K=3$ alternatives) then Stage B (shared network, greedy benefit/marginal-cost selection and leaf re-routing).
+\item \textbf{Evaluate and cross-check:} length, cost, building crossings, accessibility, cross-source footprint agreement, omission and penalty sweeps, Steiner and MST baselines.
+\end{enumerate}
+
+%=====================================================================================================
+\section{Topic 2 --- Datasets and imagery}\label{sec:t2}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{Training data: \f{src/modeling/strongdinov2seg_training_updated.py} (\texttt{CFG.DATA\_ROOT}, \texttt{collect\_split}). Imagery: \f{scripts/export_esri_damarakunta_full.py}, \f{scripts/run_village_end_to_end.py} (\texttt{stage\_esri}, \texttt{stage\_mosaic}), \f{scripts/mosaic_esri_damarakunta.py}. Layers: \f{src/utils/data_downloader_helper.py} (\texttt{WC\_URL, COP\_URL, overture\_table}), \f{src/multivillage/acquire.py}, \f{src/multivillage/prepare.py}. Facilities: \f{scripts/audit_facilities.py}.}
+\cardrow{Libraries}{\texttt{requests} (Esri ArcGIS REST export, Overpass, Photon, Wikidata SPARQL, Wikipedia geosearch), \texttt{pyarrow.dataset} + \texttt{pyarrow.fs} (Overture parquet on S3), \texttt{rasterio} (\texttt{merge}, \texttt{warp}, windowed reads), \texttt{geopandas}, \texttt{pyproj}.}
+\cardrow{Methods}{Download once, cache locally, process offline. Inference runs on local GeoTIFFs; no paid or keyed API is called.}
+\cardrow{Mathematics}{Tile geometry and affine mapping (A3)--(A5).}
+\end{card}
+
+\begin{tabularx}{\linewidth}{@{}p{3.0cm}p{3.7cm}p{2.5cm}X@{}}
+\toprule\textbf{Layer} & \textbf{Source and resolution} & \textbf{Credentials} & \textbf{Where used}\\\midrule
+LoveDA (train / val / test, Rural and Urban) & Local copy of the public LoveDA benchmark; RGB PNG with grayscale masks; resized to 560 & none (local files) & Mini and Major: training and validation (1{,}669 validation images)\\
+LoveDA \emph{Test/Rural} images 4208, 4211--4220 & same & none & Mini: single-image demo and ten-image planning evaluation\\
+Esri World Imagery & ArcGIS REST \path{World_Imagery/MapServer/export}, \path{bboxSR=imageSR=32644}, 3000$\times$3000 px per 1800\,m tile = \textbf{0.6\,m}, 3 bands uint8, GeoTIFF & none (public service; non-commercial academic terms, credit line required) & Major: the only imagery used for segmentation\\
+ESA WorldCover v200 (2021) & 10\,m, uint8 class codes, public S3 COGs (CC BY 4.0) & none & Land-cover cost\\
+Copernicus GLO-30 DEM & 30\,m, float32, public S3 COGs & none & Slope\\
+Overture Maps, release 2026-10-21.0 & Parquet on S3: transportation segments (roads), places, buildings & none & Existing roads (routing goals), facility candidates, comparison footprints\\
+OpenStreetMap, Wikidata, Wikipedia & Overpass API (mirrors), Photon geocoder, SPARQL, geosearch & none & Facility audit (pass 1)\\
+\bottomrule\end{tabularx}
+
+\smallskip
+The Hugging Face model \texttt{facebook/dinov2-base} is fetched by \texttt{AutoModel.from\_pretrained}; its weights are then overwritten by the fine-tuned checkpoint (SHA-256 \texttt{2e7c4646\ldots 00cf3}, epoch 4), which lives outside the repository (the notebook reads it from Google Drive; the Major Project from a local path). \textbf{Not used:} Sentinel-1/2, Bhuvan/NRSC, Massachusetts Roads/Buildings, OSMnx (see Section~\ref{sec:first}).
+
+\subsection*{The four study windows (local caches)}
+\begin{tabularx}{\linewidth}{@{}lXrrr@{}}
+\toprule\textbf{Window} & \textbf{Cached 0.6\,m mosaic} & \textbf{Pixels} & \textbf{Size} & \textbf{Window area}\\\midrule
+Damarakunta & not on the cloud machine (on the owner's PC) & -- & -- & 0.455\,km$^2$\\
+Adilabad & \path{adilabad_updated_esri_highres_mosaic_0p6m.tif} & 16{,}749 $\times$ 16{,}833 & 581.5\,MB & 18.588\,km$^2$\\
+Aswaraopeta & \path{aswaraopeta_esri_highres_mosaic_0p6m.tif} & 6{,}765 $\times$ 5{,}849 & 108.1\,MB & 2.824\,km$^2$\\
+Alampur & \path{alampur_esri_highres_mosaic_0p6m.tif} & 6{,}672 $\times$ 4{,}324 & 61.2\,MB & 1.654\,km$^2$\\\bottomrule
+\end{tabularx}
+
+\medskip
+\textbf{Data vintages} (documented in the manuscript): Overture release 2026-10-21.0 (pinned); Esri capture dates from the live service metadata, Damarakunta 2026-04-29, Adilabad 2025-01-26, Aswaraopeta 2025-12-10, Alampur 2026-02-16; WorldCover v200 (2021); Copernicus GLO-30 file dated 2022-05-09; OSM, Wikidata and Wikipedia queried live on 2026-11-25/26.
+
+%=====================================================================================================
+\section{Topic 3 --- Annotation, patches and preprocessing}\label{sec:t3}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{\f{src/modeling/strongdinov2seg_training_updated.py} (\texttt{LoveDADataset}), notebook cell 7 (\texttt{predict\_single}), \f{scripts/run_tiled_inference.py} (\texttt{starts}, \texttt{flush}), \f{scripts/export_esri_damarakunta_full.py}, \f{scripts/prepare_damarakunta_esri_model_tiles.py}.}
+\cardrow{Libraries}{\texttt{cv2} (\texttt{imread, resize, cvtColor}), NumPy, PyTorch tensors, \texttt{rasterio.windows.Window}, \texttt{rasterio.merge}.}
+\cardrow{Methods}{LoveDA mask ids as supplied; scale to $[0,1]$; resize to 560; flip/rotate augmentation; sliding-window tiling with margin cropping on georeferenced mosaics.}
+\cardrow{Mathematics}{Equations (A1)--(A5).}
+\end{card}
+
+\textbf{Annotation.} No annotation was done for this project: the model is trained on the public LoveDA masks, and the Telangana windows are processed \emph{without} manual labels (the premise of the study is a workflow that needs no survey or hand-digitisation). Mask encoding, as in \texttt{CFG.CLASS\_NAMES}: $0$ = Ignore (no-data), $1$ = Background, $2$ = Building, $3$ = Road, $4$ = Water, $5$ = Barren, $6$ = Forest, $7$ = Agriculture. Id 0 is excluded from the loss and from all metrics. The 1{,}669 validation images are scored over classes 1--7.
+
+\textbf{Preprocessing (training and inference are identical).} Read BGR, convert to RGB, resize to $560\times560$ (\texttt{cv2.resize}; masks with \texttt{INTER\_NEAREST}), divide by 255. \emph{No ImageNet mean/standard-deviation normalisation is applied in either repository.} Training augmentation is random horizontal flip, vertical flip and a random multiple of $90^\circ$ rotation (probability 0.5 each for the flips); no photometric augmentation.
+
+\textbf{Patches.} The Mini Project does not tile: one image is resized to 560. The Major Project tiles georeferenced mosaics (\f{scripts/run_tiled_inference.py}):
+\begin{itemize}
+\item tile $T=560$ px (the LoveDA training size), stride $s=420$ px, margin $m=70$ px, guard \texttt{stride <= TILE - 2*margin} (equality: $420 = 560-140$);
+\item offsets \texttt{starts(n, tile, stride)} $=0,420,840,\ldots$ plus a last tile flush to the edge, $n-560$;
+\item each tile contributes only its core: $m$ pixels are trimmed on every interior side (a hard crop, not blending), the full tile is kept at the raster border; tiles that are entirely no-data are skipped;
+\item outputs are written with the mosaic's own CRS and transform (\texttt{src.window\_transform(win)}), so every prediction pixel stays georeferenced.
+\end{itemize}
+On the ground, 560 px $=336$\,m, the 70 px margin $=42$\,m, and the Esri export tiles are 1800\,m $=3000$ px.
+
+%=====================================================================================================
+\section{Topic 4 --- The deep-learning model}\label{sec:t4}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{\f{src/modeling/strongdinov2seg_model.py} (importable copy), \f{src/modeling/strongdinov2seg_training_updated.py} (\texttt{CFG}, \texttt{DiceLoss}, \texttt{BoundaryLoss}, \texttt{TotalLoss}, \texttt{validate}), notebook cell 5. The notebook and repository classes are identical except that the notebook omits the auxiliary heads.}
+\cardrow{Libraries}{PyTorch (\texttt{nn, F, AdamW, CosineAnnealingLR}), \texttt{transformers.AutoModel}, \texttt{scikit-learn} (\texttt{confusion\_matrix, accuracy\_score, precision/recall/f1\_score}), OpenCV and NumPy for data loading, \texttt{tqdm}.}
+\cardrow{Models}{\dinoseg{}: DINOv2 ViT-B/14 encoder (\texttt{facebook/dinov2-base}, fully fine-tuned) + FPN fusion + ASPP + 4-stage residual decoder + 1$\times$1 head; 3 auxiliary heads in training.}
+\cardrow{Mathematics}{Equations (B1)--(B7) architecture, (C1)--(C8) loss, optimiser and metrics.}
+\end{card}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,font=\scriptsize,
+  blk/.style={draw=black!70,rounded corners=2pt,align=center,minimum height=0.9cm,text width=2.05cm,inner sep=2pt},
+  enc/.style={blk,fill=blue!10},neck/.style={blk,fill=orange!12},dec/.style={blk,fill=green!10},io/.style={blk,fill=black!5},
+  arr/.style={-{Stealth[length=1.6mm]},thick,black!75}]
+\node[io](i) at (0,0) {RGB image\\$3\times560\times560$};
+\node[enc](e) at (2.6,0) {DINOv2 ViT-B/14\\1600 tokens $\times$ 768\\12 blocks};
+\node[neck](f) at (5.2,0) {FPN fusion\\taps 3, 6, 9, 12\\$4\times256\rightarrow512$};
+\node[neck](a) at (7.8,0) {ASPP\\rates 6, 12, 18\\+ global pool $\rightarrow256$};
+\node[dec](d) at (10.4,0) {4$\times$[$\uparrow2$ + Res]\\$256,128,64,32$\\$40\rightarrow640$ px};
+\node[io](o) at (13.0,0) {1$\times$1 head\\$8\times560\times560$\\logits};
+\draw[arr](i)--(e);\draw[arr](e)--(f);\draw[arr](f)--(a);\draw[arr](a)--(d);\draw[arr](d)--(o);
+\node[dec,text width=1.8cm](x1) at (8.6,-1.9) {aux$_1$ (256 ch)};
+\node[dec,text width=1.8cm](x2) at (10.6,-1.9) {aux$_2$ (128 ch)};
+\node[dec,text width=1.8cm](x3) at (12.6,-1.9) {aux$_3$ (64 ch)};
+\foreach \x in {x1,x2,x3}{\draw[arr,dashed](\x.north)--++(0,0.45);}
+\node[font=\tiny,anchor=west] at (7.4,-2.7) {auxiliary heads: training only, weight 0.4 each};
+\end{tikzpicture}
+\caption{\dinoseg{} (\texttt{src/modeling/strongdinov2seg\_model.py}). Hidden states of transformer blocks 3, 6, 9 and 12 are reshaped to $768\times40\times40$ maps (the class token is dropped) and fused by the FPN.}\label{fig:arch}
+\end{figure}
+
+\textbf{Layer details (from the code).} \texttt{FPNFuse}: four $1\times1$ conv+BN+ReLU lateral maps ($768\rightarrow256$), concatenated ($1024$) and reduced to $512$. \texttt{ASPP(512$\to$256)}: one $1\times1$ branch, three $3\times3$ dilated branches (rates 6, 12, 18), global average pooling branch, concatenation ($5\times256$), $1\times1$ projection, \texttt{Dropout2d(0.1)}. Decoder: bilinear $\times2$ upsampling followed by \texttt{ResidualConvBlock} (two $3\times3$ conv+BN, ReLU, $1\times1$ skip when channels change), channels $256,256,128,64,32$; a final bilinear interpolation restores $560\times560$.
+
+\textbf{Training set-up (\texttt{CFG}).} Image size 560, batch 2, 10 epochs, learning rate $5\times10^{-5}$ for the decoder and $5\times10^{-6}$ for the encoder (parameter groups), AdamW with weight decay $10^{-4}$, cosine annealing ($T_{\max}=10$, $\eta_{\min}=10^{-7}$), no mixed precision (\texttt{AMP = False}), loss weights $\text{CE}=0.5$, $\text{Dice}=0.4$, $\text{Edge}=0.1$, auxiliary weight $0.4$. The best checkpoint by validation mIoU is epoch 4 (Figure~\ref{fig:training}): training loss keeps falling to 1.0488 at epoch 10 while mIoU stays between 0.507 and 0.538, i.e.\ the model selection is by validation mIoU, not by loss.
+
+\begin{figure}[ht]\centering\includegraphics[width=0.98\linewidth]{figs/fig_training.pdf}
+\caption{Hard-coded training log in notebook cell 16 (10 epochs). Encoder learning rates 5.00e-6 $\rightarrow$ 2.20e-7 follow the cosine schedule.}\label{fig:training}\end{figure}
+
+\begin{table}[ht]\centering\small
+\adjustbox{max width=\linewidth}{\input{tab_perclass}}
+\caption{Per-class metrics recomputed from the epoch-4 confusion matrix \texttt{paper/erl/supplementary/loveda\_epoch4\_confusion\_matrix.csv}, with the class order of the training code. The macro means reproduce the checkpoint's mIoU 0.5380 and mDice 0.6891 (asserted in \texttt{build\_figures.py}); pixel accuracy is \PixAcc\,\%. The last column shows the shifted label used in notebook cell~22.}\label{tab:perclass}\end{table}
+
+\begin{figure}[ht]\centering\includegraphics[width=0.48\linewidth]{figs/fig_perclass.pdf}\hfill\includegraphics[width=0.48\linewidth]{figs/fig_cm.pdf}
+\caption{Left: per-class IoU and Dice (corrected labels). Right: row-normalised confusion matrix; the largest confusions are all into Background: Barren (44\,\% of its pixels), Forest (41\,\%) and Agriculture (31\,\%), which is why Barren (IoU 30.1\,\%) and Forest (39.9\,\%) are the weak classes.}\end{figure}
+
+\textbf{Baselines.} The manuscript compares with \emph{published} LoveDA mIoU: U-Net (ResNet-50) 47.84, DeepLabv3+ (ResNet-50) 47.62, UNetFormer (ResNet-18) 52.4, \dinoseg{} 53.8 (all on LoveDA). These models were not re-run here; an ``Extended DS-UNet'' is not present in either repository.
+
+%=====================================================================================================
+\section{Topic 5 --- Segmentation and post-processing}\label{sec:t5}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{Mini: notebook cell 7 (\texttt{predict\_single}) and \texttt{InfrastructurePlanner.\_s1\_buildings}, \texttt{\_s2\_road}. Major: \f{scripts/run_tiled_inference.py} (\texttt{flush}), \f{scripts/extract_buildings_v8.py} (\texttt{hmax\_markers, flood, necks, split\_component, to\_poly, nodata\_mask}), \f{src/multivillage/segmentation\_variant.py} (\texttt{load\_footprints}).}
+\cardrow{Libraries}{\texttt{cv2} (\texttt{connectedComponentsWithStats, morphologyEx, distanceTransform, GaussianBlur, dilate}), \texttt{rasterio.features.shapes}, Shapely (\texttt{unary\_union, make\_valid, STRtree}), GeoPandas, NumPy, \texttt{heapq}.}
+\cardrow{Methods}{Argmax class map; building probability raster; 8-connected components; distance-transform h-maxima and marker-controlled flooding with a neck-ratio merge rule; raster-to-polygon vectorisation; quality flags.}
+\cardrow{Mathematics}{Equations (D1)--(D6).}
+\end{card}
+
+\textbf{What is extracted, and what is not.} The model predicts all seven LoveDA classes, but only the \emph{building} class feeds the Major Project. Roads come from Overture/OSM vectors and land cover from ESA WorldCover. The Mini Project uses both building and road classes from the segmentation.
+
+\textbf{Mini Project.} \texttt{pred = argmax} over all 8 logits (so id 0 can occur). Buildings: \texttt{connected\allowbreak Components\allowbreak WithStats} (OpenCV) on \texttt{pred==2} with 8-connectivity, keep components with area $\ge20$ px, record centroid, area, bounding box. Roads: mask \texttt{pred==3}, \texttt{MORPH\_CLOSE} then \texttt{MORPH\_OPEN} with a $3\times3$ rectangle.
+
+\textbf{Major Project.} The class map is the argmax over classes 1--7, and the building probability is $p_{\text{bld}}=\texttt{round}(255\,\cdot\,\text{softmax}_2)$ (uint8). \texttt{scripts/extract\_buildings\_v8.py} then:
+\begin{enumerate}
+\item foreground $F=\{\text{class}=2\}$ (or $p\ge\text{threshold}$); 8-connected components; components under $6$\,m$^2$ are dropped;
+\item distance transform $D$ (\texttt{DIST\_L2}, mask 5) $\times$ resolution, Gaussian-smoothed ($\sigma=1$ px);
+\item h-maxima markers with $h=0.3$\,m, by morphological reconstruction; marker-controlled flooding in order of decreasing $D$;
+\item \textbf{neck rule}: two adjacent pieces stay apart only if the saddle between them is lower than $0.65\times$ the peak of the smaller piece and both pieces are $\ge12$\,m$^2$ (components under $40$\,m$^2$ are never split); otherwise they are re-merged, so an L-shaped roof is not cut;
+\item vectorise each piece with \texttt{rasterio.features.shapes(connectivity=8)}, \texttt{unary\_union}, \texttt{make\_valid}; compute area, perimeter, solidity, compactness and mean/max probability;
+\item quality class: \textbf{UNRESOLVED\_MERGE} if area $>4\times$ the reference roof (median area of compact single polygons: solidity $\ge0.85$, 10--200\,m$^2$; 60\,m$^2$ if fewer than 10) or (solidity $<0.75$ and area $>2\times$ reference); \textbf{REVIEW} for \texttt{SMALL, COMPLEX\_SHAPE, LOW\_CONF, ISOLATED, NEAR\_NODATA, EDGE\_OF\_MOSAIC}; otherwise \textbf{PLAUSIBLE}.
+\end{enumerate}
+\warnbox{\textbf{Correction to the usual description.} The pipeline does \emph{not} use \texttt{cv2.findContours} or morphological opening/closing for footprints; polygons come from component labelling plus \texttt{rasterio.features.shapes}, and the only dilation is the no-data mask (7 px) and the h-maxima reconstruction. Opening/closing and skeletonization are used only in the Mini Project's road branch.}
+
+\textbf{Resulting footprints.} 100 (Damarakunta), 5{,}653 (Adilabad), 1{,}297 (Aswaraopeta) and 430 (Alampur). A large share are merged roof blocks (Section~\ref{sec:t9}); \emph{no count is a house count}.
+
+%=====================================================================================================
+\section{Topic 6 --- Graph construction}\label{sec:t6}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{Mini: notebook cell 8, \texttt{\_s3\_skeleton}, \texttt{\_s4\_graph}, \texttt{\_s6\_kdtree}, \texttt{\_s7\_costmap}. Major: \f{scripts/plan_network_v2.py} (\texttt{Grid}), \f{src/multivillage/pipeline.py} (\texttt{World}), \f{src/multivillage/clearance.py} (\texttt{ClearWorld}), \f{src/multivillage/grid_graph.py} (explicit sparse graph for baselines).}
+\cardrow{Libraries}{Mini: \texttt{skimage.morphology.skeletonize}, \texttt{networkx.Graph}, \texttt{scipy.spatial.KDTree}. Major: \texttt{rasterio.features.rasterize}, \texttt{scipy.ndimage.label}, \texttt{scipy.sparse} / \texttt{csgraph}, \texttt{networkx} (baselines only), Shapely.}
+\cardrow{Methods}{Mini: skeleton-pixel graph. Major: implicit 8-connected raster graph with cost-weighted edges, road cells as goals, building-clearance blocking, entrance lanes.}
+\cardrow{Mathematics}{Equations (D6)--(D7) Mini graph; (F1)--(F5) Major graph.}
+\end{card}
+
+\subsection{Mini Project: skeleton graph $G=(V,E)$}
+\begin{itemize}
+\item \textbf{Vertices.} Every skeleton pixel $p=(i,j)$ of $S=\texttt{skeletonize}(R)$, where $R$ is the cleaned road mask (\texttt{skimage.morphology.skeletonize}, the library's 2-D thinning). In the stage-4 output of the notebook (radius 3 run): 564 nodes and 559 edges from 6{,}158 road pixels.
+\item \textbf{Edges.} $(p,q)\in E$ iff $q\in N_8(p)\cap V$, with weight $1$ for orthogonal and $1.4142$ for diagonal neighbours (\texttt{G.add\_edge(..., weight=...)}).
+\item \textbf{Building nodes.} Not graph nodes: each isolated building is represented by its centroid $c_b$ and linked to the nearest skeleton pixel $q^\ast=\arg\min_{q\in V}\lVert c_b-q\rVert_2$ found with a KD-tree (\texttt{nearest\_road\_dist} $=d_b$ in pixels).
+\item The skeleton graph itself is built but \emph{not queried} by A\*: the A\* search runs on the cost raster (Section~\ref{sec:t8}); the graph and KD-tree provide the goal pixel and the connectivity statistics.
+\end{itemize}
+
+\subsection{Major Project: routing graph}
+\begin{itemize}
+\item \textbf{Vertices.} Passable cells of the routing grid. The grid is the 10\,m planning grid refined to $\rho=5$\,m cells (each 10\,m cell becomes $2\times2$ cells of equal cost per metre); a cell is passable if its cost is finite and it is not within $\kappa=3.6$\,m of any footprint. Padded flat index $i=(r{+}1)W_2+(c{+}1)$, $W_2=W+2$, and cell-centre coordinates $x=T.c+(c-\tfrac12)T.a$, $y=T.f+(r-\tfrac12)T.e$ in UTM 44N (EPSG:32644); latitude/longitude by \texttt{pyproj} when needed. Damarakunta's window grid is \GridH\,$\times$\,\GridW{} cells with \GridCells{} passable cells.
+\item \textbf{Special nodes.} \emph{Road cells}: the existing roads (Overture, clipped to the window) rasterised with \texttt{all\_touched} and intersected with passable cells; routing ends at the first road cell, so these are \emph{goal/snap nodes}. \emph{Targets}: house centroids or facility pins; on the clearance grid each target is reached from its building \emph{entrance} by a straight lane to the nearest free cell that is connected to the road network (\texttt{entrance}: nearest-first, up to 14 candidates within 30\,m, lane rejected if it touches another footprint). \emph{Selected-route cells} become goals in Stage B.
+\item \textbf{Edges.} 8-neighbourhood; a diagonal is allowed only if both orthogonal neighbours are passable (\texttt{corner\_cut=False}); step length $s\in\{\rho,\rho\sqrt2\}$; weight $w(u,v)=\tfrac12(c_u+c_v)\,s(u,v)$.
+\item \textbf{Explicit graph for baselines.} \texttt{grid\_graph.graph()} builds the same graph as a sparse matrix, joins all road cells to a virtual root by $\varepsilon$-edges (so ``connect to the network'' means ``connect to the root'') and sets road--road edges to $\varepsilon$ so existing road is never counted as new construction; the reproduced Stage A/B lengths match the planner's.
+\end{itemize}
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[x=0.62cm,y=0.62cm,font=\scriptsize]
+\foreach \i in {0,...,6}{\foreach \j in {0,...,5}{\draw[black!25] (\i,\j) rectangle ++(1,1);}}
+\foreach \i in {0,...,6}{\fill[yellow!55] (\i,0) rectangle ++(1,1);} \node[anchor=west] at (7.2,0.5) {existing road cells (goals)};
+\fill[red!25] (2,2) rectangle ++(2,2); \node[anchor=west] at (7.2,3.0) {building + 3.6\,m clearance (blocked)};
+\fill[blue!15] (5,3) rectangle ++(1,2); \node[anchor=west] at (7.2,4.2) {water / slope $>25^\circ$ (blocked)};
+\node[circle,fill=black,inner sep=1.3pt] (t) at (1.5,4.5) {}; \node[anchor=south] at (1.5,4.6) {target};
+\draw[very thick,blue!70!black,-{Stealth}] (1.5,4.5)--(1.5,3.5)--(1.5,2.5)--(1.5,1.5)--(1.5,1.0);
+\node[anchor=west] at (7.2,5.4) {least-cost path (8-neighbour, $w=\tfrac12(c_u{+}c_v)s$)};
+\end{tikzpicture}\caption{Schematic of the routing graph (not to scale): cells are vertices; edges join 8-neighbours; blocked cells are removed; any road cell is a goal.}\end{figure}
+
+%=====================================================================================================
+\section{Topic 7 --- Road connectivity and need assessment}\label{sec:t7}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{Mini: \texttt{\_s5\_connectivity}, \texttt{\_s6\_kdtree}, \texttt{\_s11\_metrics}. Major: \f{src/multivillage/run.py} (\texttt{classify, split\_targets}, \texttt{configs/multivillage/villages/*.yaml}), \f{src/multivillage/facilities.py}, \f{scripts/audit_facilities.py}, \f{scripts/accessibility_metrics.py}.}
+\cardrow{Libraries}{Mini: OpenCV (\texttt{getStructuringElement, dilate}), SciPy KD-tree. Major: Shapely (\texttt{representative\_point, distance}), GeoPandas, NetworkX (path distances), pandas.}
+\cardrow{Methods}{Mini: dilation-radius test. Major: representative-point distance to the road union (30\,m rule), weighted targets, served-share and distance statistics.}
+\cardrow{Mathematics}{Equations (E1)--(E8).}
+\end{card}
+
+\textbf{Mini Project.} A building is \emph{connected} if the dilated road mask $R\oplus B_r$ ($B_r$ an ellipse of diameter $2r+1$, default $r=5$ px) intersects the building's bounding box expanded by $r$; otherwise it is \emph{isolated}. For isolated buildings the KD-tree gives the nearest skeleton pixel and distance $d_b$. Radius sensitivity (Table~\ref{tab:minisens}): a larger $r$ calls more buildings connected from the start (40\,\% $\rightarrow$ 60\,\%), so fewer links are proposed (9 $\rightarrow$ 6).
+
+\begin{table}[ht]\centering\small\adjustbox{max width=\linewidth}{\input{tab_mini_sensitivity}}\caption{Connectivity-radius sensitivity on the single demonstration image (notebook cell 11 output; 15 detected buildings).}\label{tab:minisens}\end{table}
+
+\textbf{Major Project.}
+\begin{itemize}
+\item \textbf{Where roads are missing.} The existing network is the Overture road layer clipped to the window. A footprint becomes a \emph{house} if its area is $\ge30$\,m$^2$ (the open-data variant also requires confidence $\ge0.70$). Its isolation is $d_i=\operatorname{dist}(\text{representative point},\ \bigcup\text{roads})$; a house is a \textbf{road-gap target} if $d_i>30$\,m (\texttt{min\_dist\_to\_road\_m}).
+\item \textbf{Facilities.} Verified facilities (school, college, hospital/PHC/sub-centre, government office, anganwadi) are \emph{always} routing targets, with priority weights $\omega$: health 4, school 3, college 3, anganwadi 3, government/panchayat 2, house 1 (\texttt{common.yaml}, \texttt{make\_targets}). Planning is done in separate house and facility phases.
+\item \textbf{Need assessment, as implemented.} There is no population or demand model and no composite ``isolation index''. Need is quantified by (i) the priority weights $\omega$ in the objective, (ii) the road-gap share $I=n_{\text{gap}}/n$, (iii) the served share before/after, (iv) distances to the road. Distances \emph{to schools and facilities} are not computed as house-to-facility distances; facilities are targets that the road network must reach, and their reach is measured against the road network.
+\item \textbf{Which road needs upgrading?} Not modelled: existing roads are treated as connected and as routing goals. The output is the set of \emph{new} link corridors.
+\end{itemize}
+
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_access}}\caption{Accessibility before and after planning (\texttt{DELIVERABLES\_CONTRIBUTION\_3\_MULTI\_VILLAGE/validation/accessibility\_summary.csv}). Road-gap distance $=30$\,m; line distance is the straight-line distance from the building centroid to the nearest road or planned route; network path is measured along the planned lines.}\label{tab:access}\end{table}
+
+%=====================================================================================================
+\section{Topic 8 --- Path optimisation}\label{sec:t8}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{Mini: \texttt{InfrastructurePlanner.\_s7\_costmap, \_s8\_astar, \_astar, \_bresenham, \_s9\_merge}. Major: \f{scripts/plan_network_v2.py} (\texttt{Grid.search, gen\_alternatives, plan, unique\_edge\_metrics}), \f{src/multivillage/clearance.py} (\texttt{plan\_clear}), \f{src/multivillage/prepare.py} (\texttt{cost\_surface}), \f{src/routing/layers.py} (\texttt{cost\_from\_layers, slope\_sobel}), \f{scripts/steiner\_baseline.py} (Kou Steiner, Euclidean MST).}
+\cardrow{Libraries}{\texttt{heapq}, NumPy, Shapely (\texttt{unary\_union, nearest\_points}), SciPy (\texttt{ndimage.sobel, csgraph.dijkstra, minimum\_spanning\_tree}), NetworkX.}
+\cardrow{Algorithms}{Mini: A* with Euclidean heuristic. Major: 8-connected Dijkstra, $K=3$ corridor-penalised alternatives (Stage A), greedy benefit/marginal-cost selection with shared-edge credit and leaf re-routing (Stage B).}
+\cardrow{Mathematics}{Equations (F1)--(F5) cost surface; (G1)--(G8) search and shared network.}
+\end{card}
+
+\subsection{Cost surfaces}
+\begin{tabularx}{\linewidth}{@{}p{2.3cm}p{5.0cm}X@{}}
+\toprule & \textbf{Mini Project (\texttt{TRAVERSAL\_COSTS})} & \textbf{Major Project (\texttt{cost\_from\_layers}, \texttt{common.yaml})}\\\midrule
+Source & Predicted class at each pixel & ESA WorldCover class $\ell$ + slope from Copernicus DEM\\
+Costs & Road 1, Agriculture 2, Background 3, Barren 4, Building 5, Forest 8; Water and id 0: $\infty$ & tree (10) 8, shrub (20) 5, grass (30) 3, crop (40) 6, built-up (50) 2, bare (60) 4; water (80), invalid (0), unlisted classes: blocked\\
+Slope & not used & $+\,4\cdot\min(\theta,10^\circ)/10^\circ$; $\theta>25^\circ$ blocked\\
+Buildings & passable at cost 5 & soft multiplier $\mu=4$ on the 10\,m grid; \textbf{hard} $3.6$\,m clearance on the 5\,m grid\\
+Step cost & $c(\text{destination})\cdot s$ & $\tfrac12(c_u+c_v)\,s$\\
+Existing roads & cheapest class (1); goal = nearest skeleton pixel & goal cells (path ends at the first road cell)\\\bottomrule
+\end{tabularx}
+
+\subsection{Mini Project: A\* (\texttt{\_astar})}
+Open set: min-heap keyed by $f=g+h$; neighbours: 8-connected, step multiplier $1$ or $1.4142$; $g(\text{new})=g(\text{cur})+c(\text{new})\cdot s$; \textbf{heuristic} $h(n)=\lVert n-\text{goal}\rVert_2$ (pixels). Because every class cost is $\ge1$, each step costs at least its own length, so $h$ never overestimates ($h\le h^\ast$): it is \textbf{admissible} (and consistent by the triangle inequality), and A* returns an optimal path on this cost map. If no path exists the code falls back to a Bresenham straight line (counted as a connection). Metrics are in pixels: path length $L=\sum\lVert p_{k+1}-p_k\rVert_2$; path efficiency $\eta=d_b/L$.
+
+\begin{table}[ht]\centering\small\adjustbox{max width=\linewidth}{\input{tab_mini_images}}\caption{Ten-image planning evaluation (notebook cell 18). Images 4214 and 4217 have no detected building; 4219 has 16 buildings but zero connectivity before and after, consistent with an empty road skeleton (\texttt{\_s6\_kdtree} returns no links when there are no road pixels).}\label{tab:minimg}\end{table}
+Pooled over the ten images: \MiniTotal{} buildings, connected before \MiniBefore{} (\MiniPB\,\%), isolated \MiniIso, connected after \MiniAfter{} (\MiniPA\,\%), a gain of \MiniGain{} percentage points; \MiniLinks{} proposed links of total length \MiniLen{} px; path efficiency \MiniEff{} (over the five images that have links). The uncorrected summary in cell~20 averages zeros for images without links (efficiency $0.44\pm0.47$); cell~21 is the corrected version. Note that ``connected after'' counts every planned path as a connection, including Bresenham fallbacks.
+
+\subsection{Major Project: Dijkstra, Stage A and Stage B}
+\textbf{Search.} \texttt{Grid.search(start, goals, pen, pen\_mult, limit\_m)}: priority queue on $g$ only; relaxation $d(v)\leftarrow\min\{d(v),d(u)+w(u,v)\}$; \emph{stop at the first goal popped}; cells farther than \texttt{max\_search\_m}=1500\,m from the start are cut off. This is A* with $h\equiv0$, which is admissible and consistent, so each single route is cost-optimal. A distance-based heuristic is not used because the goal set (all road cells and, in Stage B, all selected-route cells) changes every iteration and the windows are small. An admissible choice would be $h(n)=c_{\min}\min_{\gamma\in G}\lVert n-\gamma\rVert_2$ with $c_{\min}=\CMin$ for Damarakunta (worked below).
+
+\textbf{Stage A (generate).} For each target, $K=3$ least-cost routes to the roads: alternative 1 is the plain optimum; for $k>1$ the cells within \texttt{corridor\_m}=20\,m of earlier routes are penalised by $\times3$ (then $\times8$) and the route is kept only if its overlap with every earlier alternative is $\le0.8$.
+
+\textbf{Stage B (select, shared network).} Repeat until all targets are served: for each unserved target $t$ take its Stage-A alternatives \emph{plus a fresh least-cost path to the current network} (existing roads $\cup$ cells of already selected routes); the marginal cost of a candidate $\pi$ is the cost of only those edges not yet in the network (plus its start-snap cost), $\Delta L(\pi\mid S)$; choose the candidate maximising $\omega_t/\Delta L$; add it, so identical grid edges are counted once. Then two \emph{leaf re-routing} passes replace a route that nothing attaches to if it has become cheaper given the others. The objective is documented as heuristic, with no optimality guarantee (a Steiner-forest-style heuristic when the budget is infinite).
+
+\textbf{Planner parameters} (\texttt{common.yaml}): $k=3$, corridor 20\,m, corridor multipliers $[3,8]$, max overlap 0.8, max search 1500\,m, snap 30\,m, attach tolerance 15\,m, passes 2, footprint multiplier $\mu=4$, clearance grid 5\,m with $\kappa=3.6$\,m.
+
+\subsection{Worked example from Damarakunta}
+Target \texttt{\ExT} is used for sharing; target \texttt{H0047} for the cost computation. Cost of one cell: for node 0 (WorldCover class 50, slope $2.10^\circ$), $c=2+4\cdot2.10/10=2.840$; for node 2 (class 30, $1.95^\circ$), $c=3+4\cdot1.95/10=3.781$. An orthogonal step of 5\,m between nodes 0 and 1 costs $w=\tfrac12(2.840+2.809)\cdot5=14.12$ (a diagonal step would use $s=5\sqrt2=7.07$\,m).
+
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_astar_example}}\caption{Route to target \texttt{H0047} on the 5\,m clearance grid (Stage A route, \ExNedge{} edges; start cell $(\ExX,\ExY)$ UTM 44N $=\ExLat^\circ$N, \ExLon$^\circ$E). WC = WorldCover class; $h(n)=c_{\min}\,d(n,\text{road line})$ with $c_{\min}=\CMin$, and $h=0$ at the goal. The final row gives $g=f=$ \ExCost, the optimal cost.}\label{tab:astarex}\end{table}
+\begin{figure}[ht]\centering\includegraphics[width=0.62\linewidth]{figs/fig_astar_example.pdf}\caption{$g$, $h$ and $f=g+h$ along the route of Table~\ref{tab:astarex}. $f$ never exceeds the optimal cost (admissibility); with $h\equiv0$, as in the code, $f=g$.}\end{figure}
+Route length: \ExNedge{} edges $\times\,5$\,m $=45$ m, plus a \ExLane\,m entrance lane and a \ExSnap\,m end connector $=$ \ExLen\,m; cost \ExCost.
+
+\textbf{Sharing.} For \texttt{\ExT}: the independent Stage-A route costs \ExAcost{} (\ExAlen\,m); in Stage B the route attaches to an already selected route and costs only \ExBcost{} (\ExBlen\,m), so its benefit/cost score $\omega/\Delta L$ rises from $1/\ExAcost$ to $1/\ExBcost$ and it is chosen early. Over all targets: \ExNshort{} of \ExN{} house routes are shorter in Stage B; total own cost falls from \ExSumA{} to \ExSumB; unique grid-edge length falls from \ExUa\,m to \ExUb\,m (with connectors, the paper's 1.61\,km $\rightarrow$ 1.31\,km, 18.4\,\%).
+
+\subsection{Results across the four villages}
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_windows}}\caption{Four-window results (\texttt{src.multivillage.pipeline\_summary}; Stage A/B on the 5\,m clearance grid; cost $=$ Stage B length $\times$ Rs 75 lakh/km, an owner-supplied planning assumption, sensitivity 60--90, not checked against a published PMGSY schedule).}\label{tab:windows}\end{table}
+
+\subsection{Comparison with graph baselines}
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_graphbase}}\caption{Stage A, Stage B and baselines on the same graph (house targets Stage B routed; unique grid-edge length without per-route connectors). Kou = Kou--Markowsky--Berman Steiner tree; Euclidean MST ignores terrain and buildings.}\label{tab:graphbase}\end{table}
+Stage B is within 0.6--3.2\,\% of the Kou tree on length and has the lower cost-surface objective in all four windows; the Euclidean tree is shorter (15.8--30.1\,\%) only because it crosses buildings (5, 59, 50 and 7 edges), whereas Stages A, B and the Kou tree have none. Claim ``matches a classical Steiner approximation'', not optimality.
+
+%=====================================================================================================
+\section{Topic 9 --- Four-village execution and verification}\label{sec:t9}
+\begin{card}{Implementation card}
+\cardrow{Scripts / notebooks}{\f{scripts/run_village_end_to_end.py}, \f{src/multivillage/run.py}, \f{scripts/audit_facilities.py}, \f{scripts/footprint_crossval.py}, \f{scripts/steiner_baseline.py}, \f{scripts/accessibility_metrics.py}, \f{scripts/aggregate_sweeps.py}, \f{src/validation/*.py}, \f{paper_eris/verify_eris_numbers.py}, \f{tests/}.}
+\cardrow{Libraries}{GeoPandas/Shapely (STRtree, area and instance matching), NumPy, pandas, SciPy, NetworkX, \texttt{requests}, \texttt{pytest}.}
+\cardrow{Methods}{Same checkpoint and rules in every village; multi-source facility audit with confidence grading; geometric route verification; cross-source footprint agreement; omission and penalty sweeps; graph baselines; automated tests.}
+\cardrow{Mathematics}{Equations (H1)--(H8).}
+\end{card}
+
+\textbf{Execution.} One configuration (\f{configs/multivillage/common.yaml}) and one village file each (\path{damarakunta_open}, \path{adilabad_urban_updated}, \path{aswaraopeta}, \path{alampur}) drive the same steps; only the study polygon, the cached inputs and the facility audit differ. Study windows are derived built-up extents (Overture footprints or WorldCover built-up class), not administrative boundaries.
+
+\textbf{Facilities, existing roads and routes: how each was checked.}
+\begin{itemize}
+\item \textbf{Facilities (Table~\ref{tab:funnel}).} Four passes: harvest from OSM, Overture Places, Wikidata and Wikipedia; clean to five categories and merge duplicates, logging every removal; snap to a footprint (containing the point, else the best footprint within 35\,m, preferring buildings $\ge25$\,m$^2$); write the verified table. Confidence: \emph{high} = two or more sources and a snap within 12\,m; \emph{medium} = one source within 12\,m, or two sources with a 12--35\,m snap; \emph{low} = one source and a 12--35\,m snap (kept in the table but not used for routing). Contact sheets on the 0.6\,m Esri imagery (120\,m chips with the footprint outline and the snapped marker) are produced for visual review. Official directories (LGD, UDISE+, state school/PHC/anganwadi lists) have no open API, so the lists are open-source \emph{lower bounds}.
+\item \textbf{Existing roads.} Overture transportation segments (OSM-derived); no field survey.
+\item \textbf{Routes.} Verified by geometry, not by ground truth: every drawn route (entrance lane + path + attachment) is intersected with all other footprints (\texttt{clearance.verify}: 0 routes and 0\,m inside other footprints in all four windows); \texttt{Grid.hard\_violations} checks the drawn polyline against impassable cells; \texttt{verify\_network} checks that each route ends within the 15\,m tolerance of the network it declares and that the attachment chain reaches the roads.
+\end{itemize}
+
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_funnel}}\caption{Facility audit funnel per window (\texttt{DELIVERABLES\_CONTRIBUTION\_3\_MULTI\_VILLAGE/facility\_audit/<village>/}). ``Used in analysis'' excludes low-confidence records.}\label{tab:funnel}\end{table}
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_facilities}}\caption{Verified facilities by type and the number within 30\,m of a road before planning and reached after Stage A and Stage B (\texttt{accessibility\_facilities.csv}).}\label{tab:fac}\end{table}
+
+\textbf{Cross-source footprint agreement (no manual labels).} Our footprints are compared with Overture (OSM and Google Open Buildings sources) and, in Damarakunta, with the raw Google Open Buildings v3 polygons, inside each window's model-coverage region. These are \emph{agreement} figures between open datasets, not accuracy.
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_footprint}}\caption{Agreement of the segmentation footprints with open inventories (\texttt{footprint\_crossval.csv}, model-coverage region). Area P/R: share of our/the reference area covered; Detect.\ P: share of our footprints touching a reference building; Detect.\ R: share of reference buildings inside one of our footprints; Merged: share of our footprints containing two or more reference buildings.}\label{tab:xval}\end{table}
+Across the four windows: area IoU 0.283--0.373, detection precision 0.893--0.950, detection recall 0.515--0.747, and 40--52\,\% of footprints merge two or more Overture buildings. In Damarakunta the stored footprints cover only part of the window (0.244 of 0.455\,km$^2$).
+
+\textbf{Error propagation.} \texttt{aggregate\_sweeps.py} re-plans after omitting 10 and 20\,\% of road-gap targets at random (5 seeds) or the smallest 10 and 25\,\% (10\,m soft-penalty planner). With 20\,\% omitted the Stage B length falls by 14.4--16.9\,\% and 5.0, 126.8, 169.2 and 13.0 households are left unserved on average (Damarakunta, Adilabad, Aswaraopeta, Alampur), while the length per served household moves little: the risk of an incomplete inventory is unserved households, not an oversized network.
+\begin{table}[ht]\centering\scriptsize\adjustbox{max width=\linewidth}{\input{tab_omit}}\caption{Omission sweeps (\texttt{sweeps\_omission.csv}); lengths are the 10\,m planner's and are not comparable with Table~\ref{tab:windows}.}\label{tab:omit}\end{table}
+
+\textbf{Software verification.} The repository's \texttt{pytest} suite (146 tests) passes; \f{paper_eris/verify_eris_numbers.py} cross-checks the manuscript numbers against the result files (40 checks, 0 failures); every input layer carries a SHA-256 and release in the input manifests; the Stage B reference deliverable is hash-pinned and untouched.
+
+\textbf{What was \emph{not} verified.} Building footprints against field-surveyed or hand-digitised masks; facility pins on site; road existence on site; route constructability (drainage, culverts, right of way, ownership). Corridors are planning alternatives for field verification.
+
+%=====================================================================================================
+\appendix
+\section{Complete mathematical formulation of the unified project}\label{app:math}
+\begingroup\small\allowdisplaybreaks
+Notation: $H,W$ image height/width; $\rho$ cell size (m); $\mathbb 1[\cdot]$ indicator; $\lVert\cdot\rVert_2$ Euclidean norm; $N_8(p)$ the eight neighbours of cell $p$.
+
+\subsection{A. Patches, normalisation and georeferencing}
+\begin{align}
+\tilde x_c(i,j)&=x_c(i,j)/255,\quad c\in\{R,G,B\},\;x\in\{0,\ldots,255\}\quad\text{(no mean/std)}\tag{A1}\\
+x'&=\operatorname{resize}(x,\,560\times560)\ \text{(bilinear)};\quad y'=\operatorname{resize}_{\text{nearest}}(y,\,560\times560)\tag{A2}\\
+\mathcal S(n)&=\{0,\,s,\,2s,\ldots\}\cap[0,n-T]\ \cup\{n-T\},\quad T=560,\ s=420,\ m=70,\ s\le T-2m\tag{A3}\\
+\text{rows written by tile }a:&\ \big[r_a+m\,\mathbb 1[a>0],\ r_a+T-m\,\mathbb 1[a<A-1]\big)\ \text{(columns alike)}\tag{A4}\\
+x&=x_0+a\,(j+\tfrac12),\qquad y=y_0+e\,(i+\tfrac12),\quad a=0.6,\ e=-0.6\ \text{m (north-up affine)}\tag{A5}
+\end{align}
+Esri tile: $\rho=1800\,\text{m}/3000\,\text{px}=0.6$\,m. Tile area $=336\times336$\,m at 560 px.
+
+\subsection{B. DINOv2 ViT, feature fusion and decoder}
+\begin{align}
+N&=\tfrac{H}{14}\cdot\tfrac{W}{14}=40\times40=1600;\quad z_0=[x_{\text{cls}};\,E p_1;\ldots;E p_N]+E_{\text{pos}},\ p_k\in\R^{14\cdot14\cdot3},\ E\in\R^{768\times588}\tag{B1}\\
+\operatorname{Attn}(Q,K,V)&=\operatorname{softmax}\!\Big(\tfrac{QK^\top}{\sqrt{d_k}}\Big)V,\quad Q=ZW_Q,\ K=ZW_K,\ V=ZW_V\tag{B2}\\
+Z'_\ell&=Z_{\ell-1}+\operatorname{MSA}(\operatorname{LN}(Z_{\ell-1})),\quad Z_\ell=Z'_\ell+\operatorname{MLP}(\operatorname{LN}(Z'_\ell)),\quad \ell=1..12\tag{B3}\\
+F_\ell&=\operatorname{reshape}\big(Z_\ell[1{:}]\big)\in\R^{768\times40\times40},\quad \ell\in\{3,6,9,12\}\tag{B4}\\
+L_\ell&=\operatorname{ReLU}(\operatorname{BN}(W_\ell*F_\ell))\in\R^{256\times40\times40},\quad \mathcal N=\operatorname{ReLU}(\operatorname{BN}(W_f*[L_3;L_6;L_9;L_{12}]))\in\R^{512}\tag{B5}\\
+\mathcal A&=\operatorname{Proj}\big([\,\phi_1(\mathcal N);\ \phi_{6}(\mathcal N);\ \phi_{12}(\mathcal N);\ \phi_{18}(\mathcal N);\ \operatorname{Up}(\phi_{\text{gp}}(\mathcal N))\,]\big)\in\R^{256}\tag{B6}\\
+\phi_r(x)(p)&=\textstyle\sum_k w_k\,x(p+r\,k)\quad(3\times3\ \text{convolution with dilation rate }r)\notag\\
+D_0&=\mathcal A,\quad D_k=\operatorname{Res}_k(\operatorname{Up}_2(D_{k-1})),\ k=1..4\tag{B7}\\
+\operatorname{Res}(x)&=\operatorname{ReLU}(\mathcal F(x)+\mathcal S(x)),\qquad z=W_{\text{seg}}*\operatorname{Up}_{560}(D_4)\in\R^{8\times560\times560}\notag
+\end{align}
+(B1)--(B3) are the standard ViT/DINOv2 definitions implemented by the pretrained \texttt{facebook/dinov2-base} model (head count, depth and LayerScale come from its configuration, not from this repository); (B4)--(B7) are in \f{src/modeling/strongdinov2seg_model.py}. Channels of $D_k$: $256,128,64,32$ after $\mathrm{Res}_{1..4}$ with resolutions $80,160,320,640$ before the final interpolation.
+
+\subsection{C. Losses, optimiser and metrics}
+\begin{align}
+p_c(i)&=\frac{e^{z_c(i)}}{\sum_{k=0}^{7}e^{z_k(i)}}\tag{C1}\\
+\mathcal L_{CE}&=-\frac1{|\Omega|}\sum_{i\in\Omega}\log p_{y_i}(i),\quad \Omega=\{i:y_i\ne0\}\tag{C2}\\
+\mathcal L_{Dice}&=\frac1{7}\sum_{c=1}^{7}\Big(1-\frac{2\sum_i p_c(i)\,t_c(i)+\varepsilon}{\sum_i p_c(i)+\sum_i t_c(i)+\varepsilon}\Big),\quad \varepsilon=10^{-6},\ t_c=\mathbb 1[y=c]\tag{C3}\\
+e(i)&=\operatorname{clip}\big(|S_x*y|+|S_y*y|,0,1\big),\quad w(i)=1+4e(i),\quad \mathcal L_{bnd}=\tfrac1N\sum_i w(i)\,\mathrm{CE}_i\tag{C4}\\
+\ell_{\text{single}}&=0.5\,\mathcal L_{CE}+0.4\,\mathcal L_{Dice}+0.1\,\mathcal L_{bnd};\quad \mathcal L=\ell_{\text{single}}(z)+0.4\sum_{j=1}^{3}\ell_{\text{single}}(z^{\text{aux}}_j)\tag{C5}\\
+\eta_t&=\eta_{\min}+\tfrac12(\eta_0-\eta_{\min})\big(1+\cos\tfrac{\pi t}{T_{\max}}\big)\tag{C6}\\
+&T_{\max}=10,\ \eta_{\min}=10^{-7},\ \eta_0^{\text{enc}}=5\!\times\!10^{-6},\ \eta_0^{\text{dec}}=5\!\times\!10^{-5}\notag\\
+TP_c&=C_{cc},\ FP_c=\sum_{k}C_{kc}-C_{cc},\ FN_c=\sum_{k}C_{ck}-C_{cc}\quad(C\ \text{confusion matrix, rows = truth})\tag{C7}\\
+\mathrm{IoU}_c&=\tfrac{TP_c}{TP_c+FP_c+FN_c},\ \mathrm{Dice}_c=F1_c=\tfrac{2TP_c}{2TP_c+FP_c+FN_c},\ P_c=\tfrac{TP_c}{TP_c+FP_c},\ R_c=\tfrac{TP_c}{TP_c+FN_c},\ \mathrm{mIoU}=\tfrac17\sum_c\mathrm{IoU}_c\tag{C8}
+\end{align}
+$S_x=\begin{psmallmatrix}-1&0&1\\-2&0&2\\-1&0&1\end{psmallmatrix}$, $S_y=S_x^\top$ (applied to the label map $y$). \emph{Focal loss is not used in either repository.} The logged encoder learning rate at epoch 2 is $5\times10^{-6}\cdot\tfrac12(1+\cos\tfrac{\pi}{10})=4.88\times10^{-6}$, as in Figure~\ref{fig:training}.
+
+\subsection{D. Morphology, skeletonization, vectorisation and graph conversion}
+\begin{align}
+A\ominus B&=\{p:B_p\subseteq A\},\quad A\oplus B=\{p:B_p\cap A\ne\emptyset\}\tag{D1}\\
+A\bullet B&=(A\oplus B)\ominus B\ \text{(closing)},\quad A\circ B=(A\ominus B)\oplus B\ \text{(opening)}\notag\\
+R&=(M_{\text{road}}\bullet B_3)\circ B_3,\quad B_3=\text{rect}(3\times3)\ \text{(Mini, stage 2)}\tag{D2}\\
+D(p)&=\rho\,\min_{q\notin F}\lVert p-q\rVert_2\tag{D3}\\
+R_0&=D-h,\ R_{t+1}=\min(\delta_{3\times3}(R_t),D),\ \text{markers}=\{p:D-R_\infty\ge h\},\ h=0.3\,\text{m}\notag\\
+r_{ab}&=\frac{s_{ab}}{\min(\pi_a,\pi_b)},\ s_{ab}=\text{saddle height},\ \pi=\text{peak of }D\tag{D4}\\
+&\text{pieces stay split iff } r_{ab}\le\tau=0.65\ \text{and}\ \min(A_a,A_b)\ge12\,\text{m}^2\notag\\
+\text{solidity}&=\frac{A}{A_{\text{hull}}},\quad \text{compactness}=\frac{4\pi A}{P^2},\quad \text{UNRESOLVED if }A>4A_{\text{ref}}\ \text{or}\ (\text{solidity}<0.75\wedge A>2A_{\text{ref}})\tag{D5}\\
+S&=\operatorname{skeletonize}(R)\ \text{(iterative boundary thinning preserving topology; }S\approx\text{medial axis of }R)\tag{D6}\\
+V&=\{p:S(p)=1\},\quad E=\{(p,q):q\in N_8(p)\cap V\},\quad w_{pq}=\begin{cases}1&\text{orthogonal}\\1.4142&\text{diagonal}\end{cases}\tag{D7}
+\end{align}
+The Major Project has no polygon-to-graph step: vector roads are rasterised to goal cells, and graph nodes are routing-grid cells (Section~\ref{sec:t6}).
+
+\subsection{E. Connectivity and accessibility}
+\begin{align}
+\text{Mini: }b\ \text{connected}&\iff\big(R\oplus B^{\text{ellipse}}_r\big)\cap\text{bbox}_r(b)\neq\emptyset,\quad r=5\ \text{px}\tag{E1}\\
+q^\ast(b)&=\arg\min_{q\in V}\lVert c_b-q\rVert_2,\quad d_b=\lVert c_b-q^\ast\rVert_2\ \text{(KD-tree)}\tag{E2}\\
+\text{conn}_{\text{before}}&=\tfrac{n_c}{n}\!\cdot\!100,\quad \text{conn}_{\text{after}}=\tfrac{n_c+|\Pi|}{n}\!\cdot\!100,\quad L(\pi)=\sum_k\lVert p_{k+1}-p_k\rVert_2,\quad \eta_b=\tfrac{d_b}{L(\pi_b)}\tag{E3}\\
+d_i&=\operatorname{dist}\Big(\operatorname{rep}(B_i),\ \bigcup\mathcal R\Big);\quad\text{house if }A_i\ge30\,\text{m}^2;\quad\text{road-gap target if }d_i>30\,\text{m}\tag{E4}\\
+I&=\tfrac{n_{\text{gap}}}{n}\ \text{(road-gap share)},\quad \text{served}_{\text{before}}=1-I,\quad \text{served}_{\text{after}}=\tfrac{n-n_{\text{gap}}+n_{\text{routed}}}{n}\tag{E5}\\
+\text{facility }f\ \text{reached}&\iff \operatorname{dist}(f,\textstyle\bigcup\mathcal R)\le30\,\text{m}\ \ \lor\ \ f\ \text{has a route}\tag{E6}\\
+\ell_{\text{line}}(i)&=\operatorname{dist}\Big(\operatorname{rep}(B_i),\ \bigcup\mathcal R\cup\bigcup_{\pi\in S}\pi\Big)\tag{E7}\\
+\ell_{\text{net}}(i)&=\operatorname{dist}_{G_S}\big(\text{road},\,c_i\big)+\lambda_i+\text{snap}_i,\quad G_S=\text{union of the planned grid edges},\ \lambda_i=\text{entrance lane}\tag{E8}
+\end{align}
+
+\subsection{F. Multi-criteria cost surface and graph weights}
+\begin{align}
+\partial_xz&=\tfrac{(S_x*z)}{8\rho},\quad \partial_yz=-\tfrac{(S_y*z)}{8\rho},\quad \theta=\arctan\sqrt{(\partial_xz)^2+(\partial_yz)^2}\quad(\rho=30\text{ m DEM}\to10\text{ m, bilinear})\tag{F1}\\
+c(x)&=c_{lc}\big(\ell(x)\big)+w_s\,\frac{\min(\theta(x),\theta_{\text{ref}})}{\theta_{\text{ref}}},\quad w_s=4,\ \theta_{\text{ref}}=10^\circ\tag{F2}\\
+c(x)&=\text{blocked if }\ell(x)\in\{80,0,\text{unlisted}\},\ \theta(x)>25^\circ,\ x\notin\text{window}\tag{F3}\\
+\text{soft (10 m):}\ c'(x)&=c(x)\big[1+(\mu-1)\mathbb 1(x\in\mathcal B)\big],\ \mu=4;\qquad\text{hard (5 m):}\ \operatorname{dist}(x,\mathcal B)\le\kappa=3.6\,\text{m}\Rightarrow\text{blocked}\tag{F4}\\
+w(u,v)&=\tfrac12\big(c_u+c_v\big)\,s(u,v),\quad s\in\{\rho,\rho\sqrt2\},\quad \text{diagonal only if both orthogonal neighbours are passable}\tag{F5}
+\end{align}
+Land-cover costs $c_{lc}$: tree 8, shrub 5, grass 3, crop 6, built-up 2, bare 4. \textbf{Clearance proof.} On a 5\,m grid a step between passable centres is at most $5\sqrt2=7.07$\,m, so every point of it lies within $3.54$\,m of one of its endpoints; if a footprint point $P$ lay on the step, that endpoint would be within $3.54<\kappa=3.6$\,m of the footprint and would have been blocked. Hence no route crosses a building. The Mini Project's cost map is the class table of Section~\ref{sec:t8}: $c(x)=\text{TRAVERSAL}[\hat y(x)]$, step cost $c(v)\,s_{uv}$.
+
+\subsection{G. Shortest path, A\*, and the shared-corridor objective}
+\begin{align}
+d(v)&\leftarrow\min\{d(v),\ d(u)+w(u,v)\}\ \ \text{(Dijkstra relaxation; stop at the first goal } \gamma\in G\text{ popped)}\tag{G1}\\
+f(n)&=g(n)+h(n),\quad g(n)=\sum_{k}c(v_k)\,s_k\ \text{(Mini)},\quad h(n)=\lVert n-\text{goal}\rVert_2\ \text{(Mini, px)}\tag{G2}\\
+h(n)&\le h^\ast(n)\ \ \text{since every step costs}\ c\,s\ge s\ \ (c\ge1);\qquad h(u)\le s(u,v)+h(v)\ \text{(consistency)}\tag{G3}\\
+h_{\text{Major}}(n)&=c_{\min}\min_{\gamma\in G}\lVert n-\gamma\rVert_2\ \ (\text{admissible; not used: the code uses }h\equiv0)\tag{G4}\\
+c^{(k)}(x)&=c(x)\,m_k\ \text{for }x\in\mathcal N_{20\,\text{m}}\Big(\bigcup_{j<k}\pi_j\Big),\ m_k\in\{3,8\}\tag{G5}\\
+&\text{accept }\pi_k\iff\max_{j<k}\tfrac{|\pi_k\cap\pi_j|}{|\pi_k|}\le0.8,\ K=3\notag\\
+U(S)&=\sum_{e\in\bigcup_{\pi\in S}E(\pi)}w_e\ +\ \sum_{\pi\in S}\text{conn}(\pi),\qquad \Delta L(\pi\mid S)=\sum_{e\in E(\pi)\setminus E_S}w_e+\text{snap}_\pi\tag{G6}\\
+\pi^{\ast}_{t}&=\arg\max_{(t,\pi)}\ \frac{\omega_t}{\Delta L(\pi\mid S)}\ \ (\text{greedy}),\qquad \max_S\sum_{t\in S}\omega_t\ \ \text{s.t.}\ U(S)\le B,\ B=\infty\tag{G7}\\
+\rho&=100\,\frac{L_A-L_B}{L_A},\qquad \text{cost}=L_B\,[\text{km}]\times75\ \text{lakh/km}\tag{G8}
+\end{align}
+(G7) with $B=\infty$ is a Steiner-forest-style heuristic with no optimality guarantee. \textbf{Kou--Markowsky--Berman baseline} (\texttt{steiner\_baseline.py}): terminals $K=\{\text{root}\}\cup T$; metric closure $M_{ij}=d_G(i,j)$ (Dijkstra); MST of $M$; expand each MST edge into its shortest path; MST of the union; prune non-terminal leaves; a 2-approximation of the minimum Steiner tree. \textbf{Euclidean MST:} MST on $\lVert p_i-p_j\rVert_2$ and the distance to the nearest road line.
+
+\subsection{H. Verification and error-propagation metrics}
+\begin{align}
+\mathrm{IoU}_{\text{area}}&=\tfrac{|U_a\cap U_b|}{|U_a\cup U_b|},\ P_{\text{area}}=\tfrac{|U_a\cap U_b|}{|U_a|},\ R_{\text{area}}=\tfrac{|U_a\cap U_b|}{|U_b|}\tag{H1}\\
+&U_a,U_b=\text{unions of our / reference polygons}\notag\\
+P_{\text{det}}&=\tfrac{|\{a:\ a\cap b\ne\emptyset\ \text{for some }b\}|}{|\mathcal A|},\quad R_{\text{det}}=\tfrac{|\{b:\ \operatorname{rep}(b)\in\bigcup\mathcal A\}|}{|\mathcal B|}\tag{H2}\\
+\text{merged}&=\tfrac{|\{a:\ |\{b:\operatorname{rep}(b)\in a\}|\ge2\}|}{|\mathcal A|}\tag{H3}\\
+\text{omission scenario }\sigma:&\ \text{targets }T\setminus O_\sigma,\ \text{footprints }\mathcal B\setminus O_\sigma;\ \text{unserved}=n_{\text{gap}}-\text{routed}\tag{H4}\\
+\text{length per served household}&=\frac{L_B(\sigma)}{n_{\text{routed}}(\sigma)},\qquad \Delta L_\sigma=100\,\frac{L_B(\sigma)-L_B(0)}{L_B(0)}\tag{H5}\\
+\text{crossing check}&:\ \sum_{\pi\in S}\operatorname{len}\big(\pi\cap\textstyle\bigcup_{B\ne B(\pi)}B\big)=0.0\ \text{m}\ \ (\text{tolerance }0.05\,\text{m})\tag{H6}\\
+\text{Stage-B vs Kou}&:\ 100\,\tfrac{L_{\text{Kou}}-L_B}{L_B}\in[0.6,\,3.2]\ \%\tag{H7}\\
+\text{facility confidence}&:\ \text{high}\iff n_{\text{src}}\ge2\wedge d_{\text{snap}}\le12\,\text{m}\tag{H8}
+\end{align}
+
+%=====================================================================================================
+\endgroup
+\section{Questions the guide may ask, with short answers}\label{sec:qa}
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{Why A\* in the mini project but Dijkstra in the major project?} A\* with $h=\lVert n-\text{goal}\rVert$ suits one start and one goal. In the major project the goal is a \emph{set} (every road cell plus every already-selected route cell) that changes every iteration, so the search is multi-goal Dijkstra (A* with $h=0$, still optimal per route); the new element is the Stage B selection that rewards sharing.
+\item \textbf{Is the shared network optimal?} No. It is a greedy Steiner-forest-style heuristic. Against a Kou Steiner tree on the same graph it is within 0.6--3.2\,\% on length and has the lower cost-surface objective in all four windows.
+\item \textbf{Why LoveDA, and why 560 px?} It is the public land-cover benchmark with building, road, water, barren, forest and agriculture classes in rural and urban domains; 560 $=40\times14$ is a multiple of the ViT patch size 14, and the same size is used for training and inference.
+\item \textbf{How accurate is the building class?} On LoveDA validation the Building class has IoU \BldIoU\,\%, Dice \BldDice\,\%, precision \BldP\,\%, recall \BldR\,\% (corrected from the confusion matrix; see Section~\ref{sec:first}). On the Telangana windows there is no ground truth; footprints agree with Overture at area IoU 0.28--0.37 and 40--52\,\% of them merge several buildings.
+\item \textbf{Why not focal loss?} Class imbalance is addressed by CE + Dice + a boundary-weighted term; focal loss is not used or tested.
+\item \textbf{Why 5\,m cells and a 3.6\,m clearance?} A 5\,m step has half-diagonal $3.54$\,m; a clearance above that guarantees no segment touches a footprint, while a 10\,m grid would need $7.2$\,m and would block every street narrower than 14.4\,m.
+\item \textbf{Where does the cost rate come from?} Rs 75 lakh/km is an owner-supplied planning assumption (sensitivity 60--90), not a published PMGSY figure.
+\item \textbf{What happens if buildings are missed?} The network gets shorter but fewer households are served: with 20\,\% of targets omitted, 5--169 households go unserved on average per window, and length per served household barely changes.
+\item \textbf{How do you know the facility list is right?} Multi-source audit with confidence grades and snapping to footprints, contact sheets for visual review; official directories have no open API, so the lists are lower bounds and no on-site check has been done.
+\item \textbf{Does the major project find which roads need upgrading?} No; it plans new feeder links to existing roads. Upgrade need would require road condition and width data.
+\item \textbf{Why does the mini project report ``Building 54\,\%'' in the notebook?} That row is the Background class; the notebook relabels the confusion-matrix rows by one position (Section~\ref{sec:first}).
+\end{enumerate}
+
+\section{Reproducibility and versions}\label{sec:repro}
+\begin{tabularx}{\linewidth}{@{}p{3.1cm}X@{}}
+\toprule\textbf{Item} & \textbf{Recorded}\\\midrule
+Mini Project environment & Google Colab (\texttt{DEVICE = cuda}); \texttt{pip install -q transformers scikit-image networkx opencv-python-headless}; no versions pinned in the notebook, so the exact library versions are \emph{not recorded}.\\
+Major Project requirements & \f{requirements.txt}: numpy$\ge$1.26, rasterio$\ge$1.3, geopandas$\ge$1.0, shapely$\ge$2.0, pyproj$\ge$3.6, pyogrio$\ge$0.7, plus pandas, fiona, networkx, matplotlib, Pillow, scipy, pyarrow, PyYAML, pytest; torch, transformers and opencv-python are listed as optional (modelling).\\
+Model environment (owner's PC) & \texttt{torch 2.14.0+cpu}, no CUDA (\f{docs/status/PROJECT_COMPLETION_STATUS.md}); \texttt{transformers} and OpenCV versions not recorded.\\
+Analysis environment (this review) & Python 3.13.18; numpy 2.5.3; scipy 1.18.1; pandas 3.0.5; rasterio 1.5.2; geopandas 1.2.0; shapely 2.2.0; pyproj 3.8.0; pyogrio 0.13.0; fiona 1.10.1; networkx 3.7; matplotlib 3.11.2; pyarrow 26.0.1; opencv-python-headless 5.1.0.95; pytest 9.2.0. The 146 tests and the figures of this document were run with these versions.\\
+Checkpoint & epoch-4 \texttt{best\_model.pth}, SHA-256 \texttt{\seqsplit{2e7c4646dc77ceb2a357f44f11cb3f7ff84e636871d70ba4c31e194e5ec00cf3}}; not in either repository.\\
+Rebuild this document & \texttt{python docs/guide\_review/build\_figures.py \&\& pdflatex Unified\_Mini\_Major\_Project\_Guide\_Review} (twice).\\\bottomrule
+\end{tabularx}
+\end{document}
