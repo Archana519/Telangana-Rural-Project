@@ -51,7 +51,7 @@ Guide: Dr.\ Kolikipogu Ramakrishna\par
 \vspace{14pt}
 \begin{minipage}{0.92\linewidth}\small
 \textbf{Sources inspected.} \textbf{Mini Project:} repository \texttt{Archana519/smart\_village\_infrastructure}, which contains one file, the Colab notebook \f{final_MPS_project.ipynb} (23 code cells, 71{,}570 characters of source). \textbf{Major Project:} repository \texttt{Archana519/Telangana-Rural-Project}, branch \texttt{main} (src/, scripts/, configs/, result tables, manuscripts).
-Every function name, hyper-parameter, dataset source and equation below was read from those files; the numerical tables are generated from the repositories' CSV files and notebook outputs by \f{docs/guide_review/build_figures.py}.
+Every function name, hyper-parameter, dataset source and equation below was read from those files; the numerical tables are generated from the repositories' CSV files and notebook outputs by \f{docs/guide_review/build_figures.py} and \f{docs/guide_review/build_problem.py}.
 \end{minipage}
 \vfill
 \begin{minipage}{0.92\linewidth}
@@ -60,7 +60,7 @@ Every function name, hyper-parameter, dataset source and equation below was read
 \end{titlepage}
 
 %=====================================================================================================
-\section{Read this first: seven points to settle before the review}\label{sec:first}
+\section{Read this first: eight points to settle before the review}\label{sec:first}
 These points come from comparing the code with what the review brief assumes. Each one is a place where a question from the guide could expose a mismatch.
 
 \warnbox{\textbf{1. The per-class LoveDA table is shifted by one class (action needed).} The training code evaluates the confusion matrix over LoveDA ids 1--7, so rows are \emph{Background, Building, Road, Water, Barren, Forest, Agriculture} (\f{src/modeling/strongdinov2seg_training_updated.py}, \texttt{validate()}: \texttt{cm = cm\_all[1:, 1:]}; \texttt{print\_metrics} labels rows with \texttt{CLASS\_NAMES[1:]}). The repository's own file \f{paper/erl/supplementary/loveda_epoch4_confusion_matrix.csv} uses this order. The notebook (cell~22) relabels the same matrix as \emph{Building, Road, Water, Barren, Forest, Agriculture, Other}, and that shifted labelling was copied into \f{inputs/segmentation_validation_loveda.json} and the manuscripts. Recomputing from the matrix gives, for the \textbf{Building} class, IoU \BldIoU\,\%, Dice \BldDice\,\%, precision \BldP\,\% and recall \BldR\,\%. The figures currently quoted as ``Building'' (IoU 54.0, Dice 70.1, precision 62.1, recall 80.6) are the \textbf{Background} row (\BgIoU, \BgDice, \BgP, \BgR). The overall mIoU 53.80\,\%, mDice 68.91\,\% and pixel accuracy \PixAcc\,\% are unaffected. This document uses the corrected values (Table~\ref{tab:perclass}); the manuscripts and the JSON should be corrected before submission.}
@@ -76,6 +76,8 @@ These points come from comparing the code with what the review brief assumes. Ea
 \warnbox{\textbf{6. There is no field ground truth in the Major Project.} \f{src/validation/verify_detections.py} states it explicitly (``there is NO building ground truth in this project''). Verification is agreement between independent open datasets, geometric checks on the routes, and software tests (Section~\ref{sec:t9}).}
 
 \warnbox{\textbf{7. Two different Damarakunta results exist.} \f{FINAL_PROJECT_OUTPUTS/01_DAMARAKUNTA_RURAL} and the Phase-1 report hold the earlier TGRAC-based run (163 houses and 5 facilities; 5{,}069 m shared against 6{,}753 m independent, 24.9\,\%). The four-village study uses the open-data-only Damarakunta window (27 road-gap targets, 2 facilities, Stage A 1.61\,km, Stage B 1.31\,km). Quote them separately.}
+
+\warnbox{\textbf{8. Facility network distances are computed for Damarakunta only in this document.} The guide-problem section (Section~\ref{sec:pf}) is complete for all four villages from the repository outputs, except the metric ``network distance from households to the nearest facility, before and after'': it needs each window's local \texttt{state\_segmentation.pkl}, which for Adilabad, Aswaraopeta and Alampur is on the owner's PC. The script \texttt{scripts/facility\_access\_network.py} computes it and this document fills the cells on the next build; they are marked $^\dagger$ until then.}
 
 %=====================================================================================================
 \section{The two repositories and the unified pipeline}\label{sec:flow}
@@ -140,6 +142,8 @@ cell 11 / 18 / 21 & Mini & Radius sensitivity, ten-image evaluation, pooled summ
 \f{scripts/plan_network_v2.py} & Major & \texttt{Grid.search} (Dijkstra), \texttt{gen\_alternatives}, \texttt{plan} (Stage A/B)\\
 \f{src/multivillage/grid_graph.py}, \f{scripts/steiner_baseline.py} & Major & Explicit graph, Kou Steiner tree, Euclidean MST\\
 \f{scripts/accessibility_metrics.py}, \f{footprint_crossval.py}, \f{aggregate_sweeps.py} & Major & Accessibility, cross-source agreement, omission and penalty sweeps\\
+\f{scripts/road_network_topology.py} & Major & Components, dead ends and gaps of the existing roads (all four windows)\\
+\f{scripts/facility_access_network.py} & Major & Network access to facilities before/after; existing-road preservation check\\
 \bottomrule
 \end{longtable}
 
@@ -446,6 +450,8 @@ Across the four windows: area IoU 0.283--0.373, detection precision 0.893--0.950
 \textbf{What was \emph{not} verified.} Building footprints against field-surveyed or hand-digitised masks; facility pins on site; road existence on site; route constructability (drainage, culverts, right of way, ownership). Corridors are planning alternatives for field verification.
 
 %=====================================================================================================
+\input{sec_problem}
+
 \appendix
 \section{Complete mathematical formulation of the unified project}\label{app:math}
 \begingroup\small\allowdisplaybreaks
@@ -567,6 +573,10 @@ P_{\text{det}}&=\tfrac{|\{a:\ a\cap b\ne\emptyset\ \text{for some }b\}|}{|\mathc
 \item \textbf{What happens if buildings are missed?} The network gets shorter but fewer households are served: with 20\,\% of targets omitted, 5--169 households go unserved on average per window, and length per served household barely changes.
 \item \textbf{How do you know the facility list is right?} Multi-source audit with confidence grades and snapping to footprints, contact sheets for visual review; official directories have no open API, so the lists are lower bounds and no on-site check has been done.
 \item \textbf{Does the major project find which roads need upgrading?} No; it plans new feeder links to existing roads. Upgrade need would require road condition and width data.
+\item \textbf{How are the existing roads kept intact?} They are read-only goal cells: a route ends at the first road cell, so no existing road is added, removed or re-routed and none is counted as new construction (Section~\ref{sec:pf}).
+\item \textbf{What separates a served house from a poorly connected one?} The distance from the footprint's representative point to the nearest existing road: $\le30$\,m served, $>30$\,m poorly connected and routed (\texttt{min\_dist\_to\_road\_m: 30} in all four village configurations); houses under 30\,m$^2$ are not houses.
+\item \textbf{Does the plan build a road from every house to every facility?} No. Every route ends on a road or on a feeder that already reaches one; facilities get their own single feeder to the nearest road, and residents reach them over the shared network.
+\item \textbf{Are there disconnected roads in the existing network?} Each window's road layer splits into 20, 140, 10 and 26 components (Damarakunta, Adilabad, Aswaraopeta, Alampur), but none lies wholly inside a window: every minor component touches the window edge, i.e.\ it is a clipped fragment; interior dead ends are 1, 576, 35 and 94.
 \item \textbf{Why does the mini project report ``Building 54\,\%'' in the notebook?} That row is the Background class; the notebook relabels the confusion-matrix rows by one position (Section~\ref{sec:first}).
 \end{enumerate}
 
@@ -578,6 +588,6 @@ Major Project requirements & \f{requirements.txt}: numpy$\ge$1.26, rasterio$\ge$
 Model environment (owner's PC) & \texttt{torch 2.14.0+cpu}, no CUDA (\f{docs/status/PROJECT_COMPLETION_STATUS.md}); \texttt{transformers} and OpenCV versions not recorded.\\
 Analysis environment (this review) & Python 3.13.18; numpy 2.5.3; scipy 1.18.1; pandas 3.0.5; rasterio 1.5.2; geopandas 1.2.0; shapely 2.2.0; pyproj 3.8.0; pyogrio 0.13.0; fiona 1.10.1; networkx 3.7; matplotlib 3.11.2; pyarrow 26.0.1; opencv-python-headless 5.1.0.95; pytest 9.2.0. The 146 tests and the figures of this document were run with these versions.\\
 Checkpoint & epoch-4 \texttt{best\_model.pth}, SHA-256 \texttt{\seqsplit{2e7c4646dc77ceb2a357f44f11cb3f7ff84e636871d70ba4c31e194e5ec00cf3}}; not in either repository.\\
-Rebuild this document & \texttt{python docs/guide\_review/build\_figures.py \&\& pdflatex Unified\_Mini\_Major\_Project\_Guide\_Review} (twice).\\\bottomrule
+Rebuild this document & \texttt{python scripts/road\_network\_topology.py}; \texttt{python scripts/facility\_access\_network.py} (where the segmentation states exist); \texttt{python docs/guide\_review/build\_figures.py}; then \texttt{pdflatex Unified\_Mini\_Major\_Project\_Guide\_Review} (three times).\\\bottomrule
 \end{tabularx}
 \end{document}

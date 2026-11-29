@@ -204,3 +204,7 @@ for k, v in dict(BldIoU=f"{facts['bld_iou']:.2f}", BldDice=f"{facts['bld_dice']:
 print("figures/tables written to", H)
 print({k: (round(v, 2) if isinstance(v, float) else v) for k, v in facts.items() if k in ("bld_iou", "bld_dice", "bld_p", "bld_r", "bg_iou", "miou", "mdice", "pix_acc", "cmin")})
 print(mini)
+
+# --------------------------------------------------------------------------- 6. guide's problem formulation across the four villages
+import runpy  # noqa: E402
+runpy.run_path(str(H / 'build_problem.py'))
