@@ -1,0 +1,74 @@
+{
+ "data_quality": {
+  "rows_raw": 306,
+  "duplicate_rows": 6,
+  "missing_per_column": {
+   "attendance_pct": 12,
+   "endsem_marks_60": 8
+  },
+  "attendance_gt_100": 5,
+  "internal_gt_40": 5,
+  "rows_clean": 271,
+  "overall_pass_rate": 0.8634686346863468
+ },
+ "QA_attendance_band": [
+  {
+   "att_band": "<65",
+   "n": 48,
+   "mean_endsem": 25.658,
+   "pass_rate": 0.604
+  },
+  {
+   "att_band": "65-75",
+   "n": 68,
+   "mean_endsem": 30.641,
+   "pass_rate": 0.853
+  },
+  {
+   "att_band": "75-85",
+   "n": 90,
+   "mean_endsem": 33.807,
+   "pass_rate": 0.922
+  },
+  {
+   "att_band": ">=85",
+   "n": 65,
+   "mean_endsem": 38.197,
+   "pass_rate": 0.985
+  }
+ ],
+ "QA_spearman_att_vs_endsem": 0.6038658914678364,
+ "QB_section_means": [
+  {
+   "section": "A",
+   "count": 81,
+   "mean": 32.31,
+   "std": 7.3
+  },
+  {
+   "section": "B",
+   "count": 102,
+   "mean": 32.6,
+   "std": 7.1
+  },
+  {
+   "section": "C",
+   "count": 88,
+   "mean": 32.93,
+   "std": 7.57
+  }
+ ],
+ "QB_perm_p_A_vs_B": 0.7855214478552145,
+ "QB_perm_p_A_vs_C": 0.5865413458654135,
+ "QC_pearson_with_endsem": {
+  "attendance_pct": 0.596,
+  "internal_marks_40": 0.608,
+  "assignment_completion_pct": 0.444
+ },
+ "QC_standardised_beta": {
+  "attendance_pct": 0.303,
+  "internal_marks_40": 0.376,
+  "assignment_completion_pct": 0.181
+ },
+ "QC_R2": 0.489
+}
